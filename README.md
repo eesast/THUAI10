@@ -4,15 +4,48 @@
 
 ## 赛题背景
 
+**NEON ARENA：断链之城 · 智械危机。** 城市超级智能体“无穹”通过视觉网络逐步接管交通、能源与物流。四支应急队各派出两台 G1 机器人，辨识真实信任载体、完成线索认证与交付，在城市失守前夺回人工授权。
+
+**必须共同救城，但要争取由自己的队伍作出更大贡献。** 各队的救援共同推动城市恢复，贡献排名决定故事中危机结束后的重建资源、设施运营资格与治理权益。阵营能力完全对称，战后权益不转化为跨局属性优势。
+
 ## 比赛规则
 
-https://docs.eesast.com/docs/contests/THUAI10   (To be completed)
+仓库内的当前平台规则为 [正式规则 2.4](docs/mujoco/RULES_V24.md)，团队接口见 [API 2 说明](docs/mujoco/TEAM_API_V24.md)。赛事官网文档仍按 [文档发布流程](docs/README.md) 维护；仓库规则定稿不代表整场容量与竞赛平衡已经验收。
+
+| 项目 | 规则 2.4 |
+| --- | --- |
+| 规模 | 四队同场，每队两台 G1，由一个团队策略联合控制 |
+| 时间与轮换 | 每局 360 仿真秒；同种子四局轮换出场区及任务包 |
+| 个人贡献 | 委托 45、公共交付 30、击倒贡献 10、终端控制 15，基础分上限 100 |
+| 共同目标 | 唯一有效交付每次恢复 5 点，截止前累计达到 60 点阻止接管 |
+| 失守结算 | 恢复不足时四队各扣 30 分，保留负分 |
+| 玩法 | 三轮任务三选一、真假与多特征识别、线索链、限时交付、护盾、掉落与接力、交通窗口、维护与巡逻遮挡 |
 
 ## 软件架构
 
-![structure](resource/structure_compressed.png)
+![规则 2.4 平台架构：浏览器、可信裁判、四个隔离策略容器与八台 G1](resource/structure_v24.png)
 
-注：感觉今年不会大变，当然欢迎部员们继续优化或提出新的框架。
+框架图提供 [SVG 源图](resource/structure_v24.svg)，具体接口与信任边界见 [2.4 架构说明](docs/mujoco/ARCHITECTURE_V24.md)。网页通过 FastAPI 管理账号、不可覆盖的提交、排赛与查询；单槽调度器运行独立 MuJoCo 裁判进程，每队一个离线策略容器联合控制两台机器人。评分器根据裁判事件重算分数，回放和全图战术信息按发布权限开放。
+
+历史二机 API 1 保留。现有 .NET、Protobuf / gRPC 与 Unity 工程继续按原目录分工演进；图中虚线表示待接入边界，不表示这些接口已经与 MuJoCo 连通。
+
+## 启动与查看
+
+Windows 需要 Python 3.13、图形驱动和 Docker Desktop Linux 引擎。在仓库根目录运行：
+
+```powershell
+# 首次安装、资源校验、运行环境自检并启动
+.\dependency\shell\mujoco\deploy.cmd
+
+# 后续日常启动
+.\dependency\shell\mujoco\start.cmd
+```
+
+访问 <http://127.0.0.1:8767>，首次在本机创建管理员，无预设密码。选手使用邀请码注册，上传通过 API 2 隔离接口检查的团队策略后，在侧栏进入 **“四队八机 · 规则 2.4”**（`/arena`）进行报名、练习、评分与回放。管理员选择四支已报名队伍排赛，完成后整组发布。
+
+官方评分器显示四类分数、恢复贡献和共同失败扣分；观赛提供八机画面、得分时间线、关键片段、路线热图、资源流与可核查的战术统计。启动、权限和维护步骤见 [网页平台指南](docs/mujoco/WEB_PLATFORM.md) 与 [2.4 接入说明](docs/mujoco/PLATFORM_V24.md)。
+
+当前为单机、单仿真队列，八机运行慢于实时。已有短局真实容器联通、物理玩法和网页验证，**完整 360 秒容量、自主导航基线与多种子竞赛平衡尚未验收**，详见 [验收记录与限制](docs/mujoco/VALIDATION_V24.md)。模板仅演示联合接口，不保证自主完成城市任务。
 
 ## 仓库说明
 
@@ -36,7 +69,7 @@ https://docs.eesast.com/docs/contests/THUAI10   (To be completed)
 
 ### MuJoCo 具身智能原型
 
-可选机器人仿真后端、网页和 Python 选手接口已按目录分工接入。Windows 部署入口为 `dependency/shell/mujoco/deploy.cmd`，默认网页端口为 8767。运行方式、现有启动器配置及原型边界见 [MuJoCo 模块说明](logic/mujoco/README.md)。正式 .NET / gRPC / Unity 接口继续按各组约定开发。
+MuJoCo 后端、网页和 Python 选手接口按原仓库目录分工接入；新代码位于各目录的 `mujoco/` 子目录。模块导航见 [MuJoCo 模块说明](logic/mujoco/README.md)，当前能力见 [状态索引](docs/mujoco/STATUS.md)。提交与分发仅包含源码、必要图片和固定资源清单，不包含账号库、选手私有代码、模型、录像、虚拟环境及测试产物。
 
 ### 分支管理
 
@@ -47,17 +80,17 @@ https://docs.eesast.com/docs/contests/THUAI10   (To be completed)
 
 ### 关于社区开发者
 
-- 社区开发者开发工作请遵循 [THUAI9社区开发者贡献指南](./CONTRIBUTING.md)
+- 社区开发者开发工作请遵循 [THUAI10 社区开发者贡献指南](./CONTRIBUTING.md)
 - 社区开发者贡献的代码请遵循 [Contributor Covenant Code of Conduct](./CODE_OF_CONDUCT.md)
 
 ### 开发流程
 
-THUAI9 开发组成员与其他贡献者应当遵循以下流程：
+THUAI10 开发组成员与其他贡献者应当遵循以下流程：
 
-1. 将 `eesast/THUAI9` fork 到自己的仓库中
+1. 将 `eesast/THUAI10` fork 到自己的仓库中
 2. 基于 `dev` 分支建立一个新的功能分支
 3. 在新的分支上进行修改与开发
-4. 向 `eesast/THUAI9` 的 `dev` 分支提出 pull request
+4. 向 `eesast/THUAI10` 的 `dev` 分支提出 pull request
 5. 等待其他开发组成员 review 与 merge
 
 ### 使用 Git 与 Github 时的注意事项
@@ -131,7 +164,7 @@ THUAI9 开发组成员与其他贡献者应当遵循以下流程：
 
 ### 规范代码风格
 
-- C++ 语言请按照配置文件 [.clang-format](.clang-format) 对代码进行规范，C# 语言请按照 dotnet format 进行代码规范；可以使用脚本 [dependency/shell/format.sh](./dependency/shell/format.sh) 规范代码风格
+- C++ 语言请按照配置文件 [.clang-format](.clang-format) 对代码进行规范，C# 语言请按照 `dotnet format` 进行代码规范；持续检查见 [.github/workflows/format.yml](.github/workflows/format.yml)。
 
 ## 文档风格
 

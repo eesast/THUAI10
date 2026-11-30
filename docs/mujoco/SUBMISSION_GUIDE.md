@@ -21,7 +21,7 @@ submission.zip
   "name": "我的搜索策略",
   "api_version": 1,
   "entry_point": "policy:Policy",
-  "environment": "arena-python-v1",
+  "environment": "arena-python-v2",
   "robot_id": "unitree_g1_29dof",
   "control_mode": "joint_position",
   "joint_unit": "rad"
@@ -29,6 +29,8 @@ submission.zip
 ```
 
 旧版模板未填写机器人字段时，按当前统一 G1 接口解释。声明了其他机器人、角度单位或控制模式时直接拒绝，不会猜测转换。
+
+新提交推荐使用已发布的 `arena-python-v2`。旧环境和已上传的版本不会自动改写；升级时下载 v2 模板，将自己的策略和模型移入后重新上传、检查、练习并报名。双方必须选择相同环境才能比赛。v2 不提供 pip、shell、curses、readline、tkinter；`uuid` 保留纯 Python 实现。
 
 ## Python 入口
 
