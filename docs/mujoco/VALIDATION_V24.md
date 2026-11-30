@@ -12,6 +12,8 @@
 
 本机只有 .NET 9 SDK，构建上游 .NET 10 项目时报 `NETSDK1045`，因此未声称本地 .NET 构建通过。相关工程和原有工作流没有修改，远程 .NET 10 构建与格式检查以 PR 的 GitHub Actions 为准。完整 360 秒容量未验收，因此 PR 保持草稿，等待审查和后续容量确认。
 
+PR 首次远程 Python 检查在拉取 ECR 基础镜像时遭遇 `429 Too Many Requests`，尚未进入测试。测试专用 Dockerfile 改用 Docker Hub 的同一官方 Python manifest，并固定为本地已验证的 `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`；已通过 registry API 核对摘要一致。比赛策略运行环境与其镜像编号不变。受本机 Docker Hub 连接限制，新来源是否可在 GitHub 下载以补丁后的 CI 为准。
+
 ## 复现入口
 
 先按 [网页平台指南](WEB_PLATFORM.md) 准备固定版本 Python 环境、Docker 和校验资源，然后从仓库根目录运行：
