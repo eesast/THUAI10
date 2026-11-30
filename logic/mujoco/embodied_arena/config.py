@@ -14,10 +14,13 @@ DOCS_ROOT = REPOSITORY_ROOT / "docs/mujoco"
 
 @dataclass(frozen=True)
 class MatchConfig:
+    rules_version: str = "legacy"
+    spawn_rotation: int = 0
     scene: str = "cyber_city"
     task_set: str = "legacy"
     spawn_swap: bool = False
     render_shadows: bool = True
+    batch_decorations: bool = True
     duration: float = 60.0
     seed: int = 7
     physics_dt: float = 0.002
@@ -42,12 +45,19 @@ class MatchConfig:
     traffic_min_force: float = 5.0
 
     def __post_init__(self):
+        if (
+            self.rules_version not in ("legacy", "2.4")
+            or type(self.spawn_rotation) is not int
+            or not 0 <= self.spawn_rotation < 4
+        ):
+            raise ValueError("Invalid rules version or spawn rotation")
         if self.scene not in ("room", "cyber_city"):
             raise ValueError("scene must be room or cyber_city")
         if (
             self.task_set not in ("legacy", "mixed-v1")
             or type(self.spawn_swap) is not bool
             or type(self.render_shadows) is not bool
+            or type(self.batch_decorations) is not bool
         ):
             raise ValueError("Invalid task set or spawn configuration")
         if not isinstance(self.traffic_enabled, bool):
@@ -55,7 +65,16 @@ class MatchConfig:
         if not isinstance(self.seed, int) or self.seed < 0:
             raise ValueError("seed must be a nonnegative integer")
         for name, value in asdict(self).items():
-            if name in ("scene", "traffic_enabled", "task_set", "spawn_swap", "render_shadows"):
+            if name in (
+                "rules_version",
+                "spawn_rotation",
+                "scene",
+                "traffic_enabled",
+                "task_set",
+                "spawn_swap",
+                "render_shadows",
+                "batch_decorations",
+            ):
                 continue
             if not math.isfinite(value) or (name != "seed" and value <= 0):
                 raise ValueError(f"Invalid config value {name}={value}")

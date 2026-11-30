@@ -34,7 +34,9 @@ def reference_image(color: str, shape="cup"):
 class Arena:
     def __init__(self, config: MatchConfig, cameras: bool = True):
         self.config = config
-        self.model, self.data, self.robots, self.xml = make_world(config)
+        self.model, self.data, self.robots, self.xml = make_world(
+            config, count=8 if config.rules_version == "2.4" else 2
+        )
         self.targets = get_targets(config)
         self.referee = Referee(
             config,
@@ -58,6 +60,13 @@ class Arena:
             for gid in range(self.model.ngeom)
             if (self.model.geom(gid).name or "").startswith(r.prefix)
         }
+        self.foot_geoms = {}
+        for robot in self.robots:
+            for gid in range(self.model.ngeom):
+                name = self.model.body(int(self.model.geom_bodyid[gid])).name or ""
+                for side, index in (("left", 0), ("right", 1)):
+                    if name.startswith(robot.prefix + side + "_ankle"):
+                        self.foot_geoms[gid] = (robot.pid, index)
         self.cameras = cameras
         self.renderer = self.overview_renderer = None
         self.render_options = mujoco.MjvOption()
@@ -68,7 +77,7 @@ class Arena:
             t["id"]: reference_image(t["color"], t.get("shape", "cup")) for t in self.targets
         }
         self.frame = 0
-        self.reset_counts = [0, 0]
+        self.reset_counts = [0] * len(self.robots)
         self.last_targets = [r.home.copy() for r in self.robots]
         self.traces = []
         self.shot_traces = []
@@ -107,10 +116,9 @@ class Arena:
         contacts = [0, 0]
         for contact in self.data.contact:
             for gid in (contact.geom1, contact.geom2):
-                body_name = self.model.body(int(self.model.geom_bodyid[gid])).name or ""
-                for side, index in (("left", 0), ("right", 1)):
-                    if body_name.startswith(robot.prefix + side + "_ankle"):
-                        contacts[index] += 1
+                foot = self.foot_geoms.get(int(gid))
+                if foot and foot[0] == pid:
+                    contacts[foot[1]] += 1
         tasks = [
             {
                 "id": t["id"],
@@ -283,6 +291,9 @@ class Arena:
         ]
         overview_options.sitegroup[:] = 0
         self.overview_renderer.update_scene(self.data, camera=camera, scene_option=overview_options)
+        self.overview_renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = (
+            self.config.render_shadows
+        )
         return self.overview_renderer.render().copy()
 
     def save(self, path: str | Path):

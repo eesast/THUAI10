@@ -187,6 +187,7 @@ def test_official_publication_keeps_source_logs_and_hidden_seed_private(portal):
     (folder / "reproduction.json").write_text(
         json.dumps({"config": {"seed": 123, "scene": "room"}}), encoding="utf-8"
     )
+    app.state.store.update_job(job_id, state="preparing")
     app.state.store.update_job(
         job_id,
         state="completed",

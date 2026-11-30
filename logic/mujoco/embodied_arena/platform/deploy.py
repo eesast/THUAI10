@@ -146,6 +146,8 @@ class DeploymentManager:
         raise RuntimeError("Linux 引擎启动超时，请查看 Docker Desktop 的启动提示后重试。")
 
     def ensure_image(self):
+        from .environments import PROFILES
+
         pinned = self.store.one(
             "SELECT value FROM settings WHERE key=?", ("image:" + self.settings.environment,)
         )
@@ -169,7 +171,12 @@ class DeploymentManager:
                     docker_path(),
                     "build",
                     "--file",
-                    str(DOCKER_ROOT / "Dockerfile"),
+                    str(
+                        DOCKER_ROOT
+                        / PROFILES.get(self.settings.environment, {}).get(
+                            "dockerfile", "Dockerfile"
+                        )
+                    ),
                     "--tag",
                     self.settings.image,
                     ".",

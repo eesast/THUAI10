@@ -9,8 +9,9 @@ import time
 import uuid
 from pathlib import Path
 
-from .protocol import MAX_MESSAGE, dumps, loads, validate_action
+from .protocol import MAX_MESSAGE, dumps, loads, validate_action, validate_team_action
 from .robot_contract import reorder
+from .security import runtime_flags
 
 
 def docker_path():
@@ -42,6 +43,11 @@ def probe(settings):
             "numpy": "2.5.5",
             "Pillow": "13.0.0",
             "onnxruntime": "1.32.0",
+            **(
+                {"sqlite": "3.54.1", "zlib": "1.4"}
+                if settings.environment == "arena-python-v2"
+                else {}
+            ),
         },
     }
     try:
@@ -80,10 +86,13 @@ def probe(settings):
 
 
 class Agent:
-    def __init__(self, folder, image_id, settings, installation, job_id, player):
+    def __init__(
+        self, folder, image_id, settings, installation, job_id, player, log_directory=None
+    ):
         self.name = "neon-" + installation[:10] + "-" + uuid.uuid4().hex[:16]
         self.responses = queue.Queue(maxsize=4)
         self.logs = bytearray()
+        self.log_path = Path(log_directory) / f"player-{player}.log" if log_directory else None
         self.closed = False
         from .wirecache import ObservationCache
 
@@ -102,27 +111,7 @@ class Agent:
             f"org.thuai10.mujoco.installation={installation}",
             "--label",
             f"org.thuai10.mujoco.job={job_id}",
-            "--network",
-            "none",
-            "--read-only",
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges:true",
-            "--user",
-            "65532:65532",
-            "--pids-limit",
-            str(settings.pids),
-            "--cpus",
-            str(settings.cpus),
-            "--memory",
-            f"{settings.memory_mb}m",
-            "--memory-swap",
-            f"{settings.memory_mb}m",
-            "--ulimit",
-            "nofile=64:64",
-            "--tmpfs",
-            "/tmp:rw,noexec,nosuid,size=128m,mode=1777",
+            *runtime_flags(settings),
             "--log-driver",
             "none",
             "--mount",
@@ -184,10 +173,15 @@ class Agent:
                 pass
 
     def _stderr(self):
-        while chunk := self.process.stderr.read(4096):
+        while chunk := self.process.stderr.read1(4096):
             self.logs.extend(chunk)
             if len(self.logs) > 32768:
                 del self.logs[:-32768]
+            if self.log_path:
+                try:
+                    self.log_path.write_bytes(bytes(self.logs))
+                except OSError:
+                    pass
 
     def send(self, message):
         message, next_cache = self.cache.prepare(message)
@@ -196,8 +190,12 @@ class Agent:
             self.outgoing.put_nowait(raw)
             self.cache.commit(next_cache)
             self.transport["bytes"] += len(raw)
-            self.transport["visual_cache_hits"] += int(message.get("reuse_visual", False))
-            self.transport["task_cache_hits"] += int(message.get("reuse_tasks", False))
+            self.transport["visual_cache_hits"] += int(message.get("reuse_visual", False)) + sum(
+                message.get("reuse_robot_visual", [])
+            )
+            self.transport["task_cache_hits"] += int(message.get("reuse_tasks", False)) + int(
+                message.get("reuse_team_references", False)
+            )
             return True
         except queue.Full:
             return False
@@ -255,19 +253,41 @@ class IsolatedPool:
         homes,
         cancelled=lambda: False,
         joint_orders=None,
+        log_directory=None,
     ):
         self.settings = settings
+        self.team_mode = config.get("rules_version") == "2.4"
         self.agents = []
-        self.pending = [None, None]
-        self.last = [{"joint_targets": q.copy(), "fire": False} for q in homes]
+        self.pending = [None] * len(folders)
+        self.last = (
+            [
+                {
+                    "robots": [
+                        {
+                            "joint_targets": q.copy(),
+                            "fire": False,
+                            "shield": False,
+                            "interact": None,
+                        }
+                        for q in homes[i * 2 : i * 2 + 2]
+                    ],
+                    "choice": None,
+                }
+                for i in range(len(folders))
+            ]
+            if self.team_mode
+            else [{"joint_targets": q.copy(), "fire": False} for q in homes]
+        )
         self.events = []
-        self.latencies = [[], []]
+        self.latencies = [[] for _ in folders]
         self.request_id = 0
-        self.dead = [False, False]
-        self.joint_orders = joint_orders or [None, None]
+        self.dead = [False] * len(folders)
+        self.joint_orders = joint_orders or [None] * len(folders)
         try:
             for pid, folder in enumerate(folders):
-                agent = Agent(folder, image_id, settings, installation, job_id, pid)
+                if cancelled():
+                    raise RuntimeError("运行已取消")
+                agent = Agent(folder, image_id, settings, installation, job_id, pid, log_directory)
                 self.agents.append(agent)
                 agent.send({"op": "init", "id": 0, "player": pid, "config": config})
             deadline = time.monotonic() + settings.init_timeout
@@ -296,7 +316,25 @@ class IsolatedPool:
         rid = self.request_id
         sent_at = time.monotonic()
         deadline = sent_at + self.settings.act_timeout
-        result = [{"joint_targets": a["joint_targets"], "fire": False} for a in self.last]
+        result = (
+            [
+                {
+                    "robots": [
+                        {
+                            "joint_targets": r["joint_targets"],
+                            "fire": False,
+                            "shield": False,
+                            "interact": None,
+                        }
+                        for r in a["robots"]
+                    ],
+                    "choice": None,
+                }
+                for a in self.last
+            ]
+            if self.team_mode
+            else [{"joint_targets": a["joint_targets"], "fire": False} for a in self.last]
+        )
         for pid, agent in enumerate(self.agents):
             if self.dead[pid]:
                 continue
@@ -341,12 +379,24 @@ class IsolatedPool:
                     raise ValueError("响应编号不匹配，已丢弃")
                 if "error" in response:
                     raise ValueError(response["error"])
-                result[pid] = validate_action(response.get("action"))
-                result[pid]["joint_targets"] = reorder(
-                    result[pid]["joint_targets"],
-                    self.joint_orders[pid],
-                    observations[pid]["proprio"]["joint_names"],
-                )
+                if self.team_mode:
+                    result[pid] = validate_team_action(
+                        response.get("action"),
+                        [r["joint_targets"] for r in self.last[pid]["robots"]],
+                    )
+                    for index, r in enumerate(result[pid]["robots"]):
+                        r["joint_targets"] = reorder(
+                            r["joint_targets"],
+                            self.joint_orders[pid],
+                            observations[pid]["robots"][index]["proprio"]["joint_names"],
+                        )
+                else:
+                    result[pid] = validate_action(response.get("action"))
+                    result[pid]["joint_targets"] = reorder(
+                        result[pid]["joint_targets"],
+                        self.joint_orders[pid],
+                        observations[pid]["proprio"]["joint_names"],
+                    )
                 self.last[pid] = result[pid]
                 self.latencies[pid].append((time.monotonic() - sent_at) * 1000)
             except Exception as e:

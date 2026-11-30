@@ -31,6 +31,10 @@ TARGETS = [
 
 
 def get_targets(config):
+    if config.rules_version == "2.4":
+        from .crisis_world import objects
+
+        return objects(config.seed, config.spawn_rotation)
     if config.scene == "cyber_city":
         from .city import city_targets
 
@@ -133,11 +137,21 @@ def build_xml(config: MatchConfig, count: int = 2, room: bool = True) -> str:
             if element.tag == "geom":
                 if "name" not in element.attrib:
                     element.set("name", f"{prefix}geom_{element_index}")
-                element.set("group", "4" if element.get("class") == "visual" else str(pid + 1))
+                element.set(
+                    "group",
+                    "4"
+                    if element.get("class") == "visual"
+                    else ("1" if config.rules_version == "2.4" else str(pid + 1)),
+                )
         if is_city:
             from .city import SPAWNS
 
-            spawn = SPAWNS[1 - pid if config.spawn_swap else pid]
+            if config.rules_version == "2.4":
+                from .crisis_world import spawn_position
+
+                spawn = spawn_position(pid, config.spawn_rotation)
+            else:
+                spawn = SPAWNS[1 - pid if config.spawn_swap else pid]
         else:
             spawn = (
                 [-1.5, -1.1 if (1 - pid if config.spawn_swap else pid) == 0 else 1.1, 0.79]
@@ -145,6 +159,12 @@ def build_xml(config: MatchConfig, count: int = 2, room: bool = True) -> str:
                 else [0, 0, 0.79]
             )
         robot.set("pos", _numbers(spawn))
+        if config.rules_version == "2.4":
+            if spawn[0] > 0:
+                robot.set("quat", "0 0 0 1")
+            from .crisis_world import decorate_robot
+
+            decorate_robot(robot, pid)
         torso = next(b for b in robot.iter("body") if b.get("name") == prefix + "torso_link")
         ET.SubElement(
             torso, "camera", name=prefix + "eye", pos=".12 0 .30", xyaxes="0 -1 0 0 0 1", fovy="70"
@@ -152,7 +172,10 @@ def build_xml(config: MatchConfig, count: int = 2, room: bool = True) -> str:
         wrist = next(
             b for b in robot.iter("body") if b.get("name") == prefix + "right_wrist_yaw_link"
         )
-        for group, collide in ((str(pid + 1), True), ("4", False)):
+        for group, collide in (
+            (("1" if config.rules_version == "2.4" else str(pid + 1)), True),
+            ("4", False),
+        ):
             ET.SubElement(
                 wrist,
                 "geom",
@@ -218,14 +241,28 @@ def build_xml(config: MatchConfig, count: int = 2, room: bool = True) -> str:
             ]
         for target, position in placements:
             body = ET.SubElement(world, "body", name=target["id"], pos=_numbers(position))
+            if config.rules_version == "2.4":
+                body.set("mocap", "true")
             rgba = _numbers(COLORS[target["color"]])
             from .objects import add_shape
 
             add_shape(body, target["id"], target.get("shape", "cup"), rgba)
-    if is_city and config.task_set == "mixed-v1":
+            if config.rules_version == "2.4":
+                from .crisis_world import decorate_object
+
+                decorate_object(body, target)
+    if is_city and config.task_set == "mixed-v1" and config.rules_version == "legacy":
         from .objects import distractors
 
         distractors(world, config)
+    if config.rules_version == "2.4":
+        from .crisis_world import fixtures
+
+        fixtures(world, config.spawn_rotation)
+    if is_city and config.batch_decorations:
+        from .visual_batches import batch_static_boxes
+
+        batch_static_boxes(root)
     return ET.tostring(root, encoding="unicode")
 
 

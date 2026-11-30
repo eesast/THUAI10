@@ -1,0 +1,23 @@
+# New environment identity: never rebuild or retag an already-used v1 image.
+ARG BASE_IMAGE=public.ecr.aws/docker/library/python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+FROM ${BASE_IMAGE} AS build
+LABEL org.thuai10.mujoco.environment="arena-python-v2"
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=3 update \
+    && apt-get -y --no-install-recommends upgrade \
+    && apt-get install -y --no-install-recommends gcc make libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir numpy==2.5.5 Pillow==13.0.0 onnxruntime==1.32.0 flatbuffers==25.12.19 packaging==26.4 protobuf==7.36.2 \
+    && python -m pip uninstall -y pip \
+    && python -c "import ensurepip,pathlib,shutil; shutil.rmtree(pathlib.Path(ensurepip.__file__).parent)"
+COPY embodied_arena/platform/runtime_rootfs.py /build/runtime_rootfs.py
+RUN python /build/runtime_rootfs.py
+FROM scratch
+COPY --from=build /runtime-root/ /
+LABEL org.thuai10.mujoco.environment="arena-python-v2"
+ENV PATH=/usr/local/bin PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp LD_LIBRARY_PATH=/usr/local/lib SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+COPY embodied_arena/platform/protocol.py embodied_arena/platform/agent.py /runtime/
+WORKDIR /submission
+USER 65532:65532
+ENTRYPOINT ["python", "-I", "-B", "/runtime/agent.py"]

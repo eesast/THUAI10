@@ -44,6 +44,7 @@ def test_mirrored_tournament_seeds_rankings_and_publication(portal):
         assert sorted(j["spawn_swap"] for j in jobs if j["seed"] == seed) == [0, 1]
     assert post(client, f"/api/admin/tournaments/{identifier}/publish").status_code == 409
     for job in jobs:
+        app.state.store.update_job(job["id"], state="preparing")
         app.state.store.update_job(
             job["id"], state="completed", result={"scores": [10, 0]}, finished=time.time()
         )
@@ -202,7 +203,9 @@ def test_restart_recovers_original_job_and_bounds_automatic_retries(portal, monk
     mark_ready(app, submission)
     first = post(client, "/api/practices", {"submission_id": submission["id"]}).json()["id"]
     second = post(client, "/api/practices", {"submission_id": submission["id"]}).json()["id"]
+    app.state.store.update_job(first, state="preparing")
     app.state.store.execute("UPDATE jobs SET state='running',attempts=0 WHERE id=?", (first,))
+    app.state.store.update_job(second, state="preparing")
     app.state.store.execute("UPDATE jobs SET state='running',attempts=2 WHERE id=?", (second,))
     original = app.state.store.one(
         "SELECT seed,submission_a,submission_b FROM jobs WHERE id=?", (first,)
