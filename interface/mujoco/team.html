@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>无穹危机 · 四队双机</title>
+        <link rel="stylesheet" href="/static/style.css?v=2.4" />
+        <link rel="stylesheet" href="/static/team.css?v=2.4" />
+        <script src="/static/team.js?v=2.4" defer></script>
+    </head>
+    <body>
+        <main class="team-page">
+            <header class="row between">
+                <a class="button ghost" href="/">← 策略工作台</a><span id="identity">连接中</span
+                ><span class="badge neutral">正式规则 2.4</span>
+            </header>
+            <section class="hero">
+                <span class="eyebrow">NEON ARENA · 智械危机</span>
+                <h1>必须共同救城，<br />也要让你的队伍作出更大贡献。</h1>
+                <p>
+                    四支队伍、八台机器人。识别真实密钥，接力交付，阻止无穹接管城市，再以贡献争取重建权益。
+                </p>
+                <div class="row">
+                    <a class="button primary" href="/api/team-template">下载双机团队模板</a
+                    ><a class="button" href="/">上传与接口检查</a
+                    ><button class="button ghost" id="rules-button">阅读正式规则</button>
+                </div>
+            </section>
+            <p id="notice" role="status" aria-live="polite"></p>
+            <p id="connection" class="small muted"></p>
+            <div class="split">
+                <section class="panel stack">
+                    <h2>我的队伍</h2>
+                    <form id="team-form" class="stack">
+                        <label class="field"
+                            >队伍名称<input
+                                class="input"
+                                name="name"
+                                minlength="2"
+                                maxlength="40"
+                                required /></label
+                        ><button class="button" type="submit">保存队伍</button>
+                    </form>
+                    <form id="entry-form" class="stack">
+                        <label class="field"
+                            >固定报名版本<select
+                                class="input"
+                                name="submission_id"
+                                id="submission-select"
+                            ></select></label
+                        ><button class="button" type="submit">锁定参赛版本</button>
+                    </form>
+                    <p class="small muted">
+                        先下载团队模板，上传后通过四个隔离实例的双机接口检查。报名固定后，新上传不替换已有场次。
+                    </p>
+                </section>
+                <section class="panel stack">
+                    <h2>四队练习</h2>
+                    <p>
+                        使用自己的同一版本创建四支独立测试队伍，八机实际运行；调试结果不进入正式总榜。
+                    </p>
+                    <form id="team-practice-form" class="stack">
+                        <label class="field"
+                            >策略<select
+                                class="input"
+                                name="submission_id"
+                                id="practice-select"
+                            ></select></label
+                        ><label class="field"
+                            >仿真时长（秒）<input
+                                class="input"
+                                name="duration"
+                                type="number"
+                                min="1"
+                                max="360"
+                                value="30"
+                                required /></label
+                        ><button class="button" type="submit">开始四队八机练习</button>
+                    </form>
+                </section>
+            </div>
+            <section class="panel stack section-space" id="admin-panel" hidden>
+                <h2>四队排赛</h2>
+                <p>
+                    正式场次每局360仿真秒，默认生成同种子的四局出场轮换；全部完成后整组发布。短场为调试，不进入总榜。
+                </p>
+                <form id="team-schedule-form" class="stack">
+                    <div id="team-candidates" class="split"></div>
+                    <label class="field"
+                        >每局仿真时长<input
+                            class="input"
+                            type="number"
+                            name="duration"
+                            min="1"
+                            max="360"
+                            value="360"
+                            required /></label
+                    ><label
+                        ><input type="checkbox" name="rotations" checked />生成四局出场轮换</label
+                    ><button class="button primary" type="submit">固定四队并进入比赛模式</button>
+                </form>
+            </section>
+            <section class="panel stack section-space">
+                <div class="row between">
+                    <h2>比赛、评分与回放</h2>
+                    <button id="refresh" class="button ghost">刷新</button>
+                </div>
+                <div id="team-jobs"></div>
+            </section>
+            <section class="panel stack section-space" id="log-panel" hidden>
+                <h2>本队策略日志</h2>
+                <pre id="team-log"></pre>
+            </section>
+            <section class="panel stack section-space" id="review-panel" hidden>
+                <h2>官方评分器</h2>
+                <p id="score-verdict"></p>
+                <div id="score-table" class="table-wrap"></div>
+                <p id="city-progress"></p>
+                <progress
+                    id="recovery-progress"
+                    max="100"
+                    value="0"
+                    aria-label="城市恢复进度"
+                ></progress>
+                <p class="small muted">
+                    分数由服务器裁判事件重新核算，与仿真结果交叉校验；不会执行或采信选手上传的评分代码。
+                </p>
+                <div class="replay-stage"><img id="team-replay" alt="真实MuJoCo八机回放" /></div>
+                <div class="row">
+                    <button class="button" id="play">播放</button><span id="replay-time"></span
+                    ><input
+                        type="range"
+                        id="team-slider"
+                        min="0"
+                        max="0"
+                        value="0"
+                        aria-label="回放时间轴"
+                    />
+                </div>
+                <details open>
+                    <summary>得分时间线与关键交火</summary>
+                    <div id="score-timeline" class="timeline"></div>
+                    <div id="highlights" class="row"></div>
+                </details>
+                <details>
+                    <summary>八机路线热图</summary>
+                    <div id="route-map"></div>
+                    <p class="small muted">
+                        裁判真值轨迹仅在本组发布后开放。圆点为停留密度，线为实际路径。
+                    </p>
+                </details>
+                <details>
+                    <summary>资源流</summary>
+                    <div id="resource-flow" class="table-wrap"></div>
+                </details>
+                <details>
+                    <summary>战术复盘</summary>
+                    <div id="tactical-summary"></div>
+                </details>
+            </section>
+            <section class="panel stack section-space">
+                <h2>2.4 正式累计成绩</h2>
+                <p class="small muted">
+                    仅统计已整组发布的360秒四局轮换；累计包含失守扣分，允许负分。
+                </p>
+                <div id="team-board" class="table-wrap"></div>
+            </section>
+            <section class="panel stack section-space" id="rules-panel" hidden>
+                <h2>正式规则2.4</h2>
+                <a href="/api/rules/2.4/download">下载规则文档</a>
+                <pre id="rules-text"></pre>
+            </section>
+        </main>
+    </body>
+</html>

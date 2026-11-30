@@ -133,20 +133,53 @@ function nav() {
         league: "◈",
         operations: "☷",
     };
-    return Object.entries(titles)
-        .filter(([key]) => !["admin", "operations"].includes(key) || state.me.role === "admin")
-        .map(
-            ([key, title]) =>
-                `${key === "admin" ? '<div class="nav-section">ORGANIZER</div>' : ""}<button type="button" data-view="${key}" ${state.view === key ? 'aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${symbols[key]}</span>${title}</button>`,
-        )
-        .join("");
+    return (
+        '<a class="button ghost" href="/arena">四队八机 · 规则2.4</a>' +
+        Object.entries(titles)
+            .filter(([key]) => !["admin", "operations"].includes(key) || state.me.role === "admin")
+            .map(
+                ([key, title]) =>
+                    `${key === "admin" ? '<div class="nav-section">ORGANIZER</div>' : ""}<button type="button" data-view="${key}" ${state.view === key ? 'aria-current="page"' : ""}><span class="nav-icon" aria-hidden="true">${symbols[key]}</span>${title}</button>`,
+            )
+            .join("")
+    );
 }
 function nodeBadge() {
     return `<span class="badge ${state.env?.node?.ready ? "good" : "wait"}">${state.env?.node?.ready ? "执行环境就绪" : "执行环境待就绪"}</span>`;
 }
 function render() {
     if (!state.me) return authScreen();
-    app.innerHTML = `<div class="shell"><aside class="sidebar" id="sidebar">${brand()}<nav class="nav" aria-label="主导航">${nav()}</nav><div class="sidebar-foot"><p>统一环境 · 局域网平台</p><p>MuJoCo / API v1</p><p class="spacer">策略决定表现，裁判记录过程。</p></div></aside><div class="workspace"><header class="topbar"><button class="icon-button" id="mobile-menu" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">≡</button><span class="topbar-title">选手平台 / ${esc(titles[state.view])}</span><span id="node-badge">${nodeBadge()}</span><div class="identity"><span class="avatar" aria-hidden="true">${esc(state.me.username.slice(0, 1).toUpperCase())}</span><div><div>${esc(state.me.username)}</div><div class="small muted">${state.me.role === "admin" ? "管理员" : "参赛选手"}</div></div></div><button class="logout" type="button" data-action="logout">退出</button></header><main class="content" id="main-content">${viewHTML()}</main></div></div>`;
+    app.innerHTML = `<div class="shell"><aside class="sidebar" id="sidebar">${brand()}<nav class="nav" aria-label="主导航">${nav()}</nav><div class="sidebar-foot"><p>统一环境 · 局域网平台</p><p>MuJoCo / API v1</p><p class="spacer">策略决定表现，裁判记录过程。</p></div></aside><div class="workspace"><header class="topbar"><button class="icon-button" id="mobile-menu" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">≡</button><span class="topbar-title">选手平台 / ${esc(titles[state.view])}</span><span id="node-badge">${nodeBadge()}</span><div class="identity"><span class="avatar" aria-hidden="true">${esc(state.me.username.slice(0, 1).toUpperCase())}</span><div><div>${esc(state.me.username)}</div><div class="small muted">${state.me.role === "admin" ? "管理员" : "参赛选手"}</div></div></div><button class="logout" type="button" data-action="logout">退出</button></header><main class="content" id="main-content"><div id="competition-banner" role="status">${competitionBannerHTML()}</div>${viewHTML()}</main></div></div>`;
+    applyModeRestrictions();
+}
+function competitionBannerHTML() {
+    return state.env?.competition_mode
+        ? '<div class="callout section-space">正式比赛模式：已停止练习与检查，暂停上传。比赛结束后由管理员恢复。</div>'
+        : "";
+}
+function competitionControlsHTML() {
+    return `<h2>${state.env?.competition_mode ? "正式比赛模式" : "日常练习模式"}</h2><p class="muted">开始比赛会立即取消全部练习和策略检查，并禁止上传。已取消任务不会自动恢复。</p><div class="row"><button class="button primary" type="button" data-action="competition-mode">${state.env?.competition_mode ? "结束比赛模式，恢复日常使用" : "进入比赛模式"}</button><button class="button" type="button" data-action="toggle-queue" ${state.env?.competition_mode ? "disabled" : ""}>${state.env?.practice_paused ? "恢复接收练习" : "暂停接收新练习"}</button></div><p class="small muted">${state.env?.execution_busy ? "正在执行任务或释放资源" : "执行位置空闲"} · 比赛模式在重启后保留，由管理员手动结束。</p>`;
+}
+function applyModeRestrictions() {
+    const locked = !!state.env?.competition_mode;
+    document
+        .querySelectorAll(
+            '#upload-form input, #upload-form textarea, #upload-form button[type="submit"], #practice-form button[type="submit"], [data-recheck], [data-action="toggle-queue"], [data-action="deploy-runtime"], #runtime-form button[type="submit"], [data-release-action], #entry-form button[type="submit"], #performance-form button[type="submit"], #security-form button[type="submit"], [data-drill]',
+        )
+        .forEach((node) => {
+            if (locked) {
+                if (!node.hasAttribute("data-mode-disabled"))
+                    node.dataset.modeDisabled = String(node.disabled);
+                node.disabled = true;
+            } else if (node.hasAttribute("data-mode-disabled")) {
+                node.disabled = node.dataset.modeDisabled === "true";
+                delete node.dataset.modeDisabled;
+            }
+        });
+    document.querySelectorAll("[data-retry]").forEach((node) => {
+        const job = state.jobs.find((j) => j.id === node.dataset.retry);
+        node.disabled = locked && job?.kind !== "official";
+    });
 }
 function heading(title, text, action = "") {
     return `<div class="page-heading row between"><div><h1>${esc(title)}</h1><p>${esc(text)}</p></div>${action}</div>`;
@@ -165,12 +198,12 @@ function versionsHTML() {
 }
 function submissionsHTML() {
     const l = state.env?.limits || {};
-    return `<section class="hero"><span class="eyebrow">BUILD A BRAIN. ENTER THE CITY.</span><h1>下一位探索者，<br>由你的代码驱动。</h1><p>视觉理解、关节控制与自主决策。把策略带进霓虹街区，让每一步都有记录。</p><div class="row"><a class="button primary" href="/api/template?kind=walking">下载入门行走包</a><button class="button" type="button" data-view="docs">查看接口要求</button></div></section><div class="split"><section class="panel stack"><div class="row between"><h2>提交新版本</h2><span class="badge neutral">每次上传独立保存</span></div><form id="upload-form" class="stack"><label class="field">策略名称<input class="input" name="name" maxlength="60" required placeholder="给这个策略一个名字"></label><div class="upload-area"><span class="upload-icon" aria-hidden="true">◇</span><label class="field">选择 ZIP 提交包<input class="input" id="zip-file" type="file" name="file" accept=".zip,application/zip" required></label><small>代码、submission.json 与离线权重；单包 ≤ ${l.upload_mb || 128} MB。</small></div><label class="field">版本说明 <span class="muted small">可选</span><textarea class="input" name="description" maxlength="2000" placeholder="例如：改进店内目标识别，调整转身控制"></textarea></label><p class="small muted">环境：<code>${esc(state.env?.node?.environment || "arena-python-v1")}</code> · 解压后 ≤ ${l.expanded_mb || 512} MB · 不包含虚拟环境</p><label class="row small"><input type="checkbox" name="auto_practice">检查通过后自动开始城市练习，并返回成绩与回放</label><progress id="upload-progress" value="0" max="100" aria-label="文件上传进度" hidden></progress><p id="upload-status" class="small muted" aria-live="polite"></p><p id="upload-error" class="form-error" role="alert" hidden></p><div class="row"><button class="button primary" type="submit">上传并检查</button><button class="button ghost" type="button" data-view="docs">格式说明</button></div></form></section><section class="panel stack"><div class="section-title"><h2>检查报告</h2><span class="small">仅本人及管理员可见</span></div><div class="stack" id="submission-report" aria-live="polite">${reportHTML()}</div></section></div><section class="section-space"><div class="section-title"><h2>${state.me.role === "admin" ? "全部提交版本" : "我的提交版本"}</h2><span class="small">历史版本不会被覆盖</span><button class="button ghost" type="button" data-action="refresh">刷新状态</button></div><div id="versions-table">${versionsHTML()}</div></section>`;
+    return `<section class="hero"><span class="eyebrow">BUILD A BRAIN. ENTER THE CITY.</span><h1>下一位探索者，<br>由你的代码驱动。</h1><p>视觉理解、关节控制与自主决策。把策略带进霓虹街区，让每一步都有记录。</p><div class="row"><a class="button primary" href="/api/template?kind=walking">下载入门行走包</a><button class="button" type="button" data-view="docs">查看接口要求</button></div></section><div class="split"><section class="panel stack"><div class="row between"><h2>提交新版本</h2><span class="badge neutral">每次上传独立保存</span></div><form id="upload-form" class="stack"><label class="field">策略名称<input class="input" name="name" maxlength="60" required placeholder="给这个策略一个名字"></label><div class="upload-area"><span class="upload-icon" aria-hidden="true">◇</span><label class="field">选择 ZIP 提交包<input class="input" id="zip-file" type="file" name="file" accept=".zip,application/zip" required></label><small>代码、submission.json 与离线权重；单包 ≤ ${l.upload_mb || 128} MB。</small></div><label class="field">版本说明 <span class="muted small">可选</span><textarea class="input" name="description" maxlength="2000" placeholder="例如：改进店内目标识别，调整转身控制"></textarea></label><p class="small muted">环境：<code>${esc(state.env?.node?.environment || "arena-python-v2")}</code> · 解压后 ≤ ${l.expanded_mb || 512} MB · 不包含虚拟环境</p><label class="row small"><input type="checkbox" name="auto_practice">检查通过后自动开始城市练习，并返回成绩与回放</label><progress id="upload-progress" value="0" max="100" aria-label="文件上传进度" hidden></progress><p id="upload-status" class="small muted" aria-live="polite"></p><p id="upload-error" class="form-error" role="alert" hidden></p><div class="row"><button class="button primary" type="submit">上传并检查</button><button class="button ghost" type="button" data-view="docs">格式说明</button></div></form></section><section class="panel stack"><div class="section-title"><h2>检查报告</h2><span class="small">仅本人及管理员可见</span></div><div class="stack" id="submission-report" aria-live="polite">${reportHTML()}</div></section></div><section class="section-space"><div class="section-title"><h2>${state.me.role === "admin" ? "全部提交版本" : "我的提交版本"}</h2><span class="small">历史版本不会被覆盖</span><button class="button ghost" type="button" data-action="refresh">刷新状态</button></div><div id="versions-table">${versionsHTML()}</div></section>`;
 }
 function jobHTML(job, admin = false) {
     const active = ["queued", "waiting_node", "preparing", "running"].includes(job.state);
     const names = job.players.map((p) => (p ? `${p.username} / ${version(p)}` : "—")).join(" vs ");
-    return `<article class="job"><div class="row between"><div><div class="job-name">${job.kind === "official" ? "正式比赛" : job.kind === "check" ? "接口检查" : "自助练习"} · ${job.scene === "cyber_city" ? "城市检索" : "房间检索"}</div><div class="job-sub">${esc(names)}</div></div>${statusBadge(job.state)}</div><p class="status-message">${esc(job.message)}</p>${active ? `<progress value="${Math.round(job.progress * 100)}" max="100" aria-label="本局仿真进度"></progress>` : ""}<div class="stats-line"><span>${date(job.created)}</span>${job.position ? `<span>队列第 ${job.position} 位</span>` : ""}<span>仿真时长 ${job.duration} 秒</span>${job.started ? `<span>实际已用 ${Math.max(0, Math.round((job.finished || Date.now() / 1000) - job.started))} 秒</span>` : ""}</div>${job.result?.scores ? `<p class="number">任务分 ${job.result.scores.map((x, i) => `选手 ${i + 1}：${x}`).join(" / ")} · ${job.result.tie ? "并列" : `选手 ${job.result.winners[0] + 1} 获胜`}</p>` : ""}<div class="row">${job.artifacts_expired ? '<span class="badge neutral">画面已按保留期清理，成绩保留</span>' : ""}${job.kind !== "check" ? `<button class="button ghost" type="button" data-diagnostics="${job.id}">运行诊断</button>` : ""}${["failed", "cancelled"].includes(job.state) && (admin || job.kind === "practice") ? `<button class="button" type="button" data-retry="${job.id}">按原配置重试</button>` : ""}${job.kind !== "check" ? `<button type="button" class="button" data-watch="${job.id}">${job.state === "running" ? "查看运行画面" : "查看结果与回放"}</button>` : ""}${active && (admin || job.kind === "practice") ? `<button type="button" class="button ghost" data-cancel="${job.id}">取消${job.kind === "practice" ? "练习" : "场次"}</button>` : ""}${admin && job.kind === "official" && job.state === "completed" && !job.published && !job.tournament_id ? `<button type="button" class="button primary" data-publish="${job.id}">发布正式成绩与回放</button>` : ""}${job.published ? '<span class="badge good">正式成绩已发布</span>' : ""}</div></article>`;
+    return `<article class="job"><div class="row between"><div><div class="job-name">${job.kind === "official" ? "正式比赛" : job.kind === "check" ? "接口检查" : "自助练习"} · ${job.scene === "cyber_city" ? "城市检索" : "房间检索"}</div><div class="job-sub">${esc(names)}</div></div>${statusBadge(job.state)}</div><p class="status-message">${esc(job.message)}</p>${active ? `<progress value="${Math.round(job.progress * 100)}" max="100" aria-label="本局仿真进度"></progress>` : ""}<div class="stats-line"><span>${date(job.created)}</span>${job.position ? `<span>队列第 ${job.position} 位</span>` : ""}<span>仿真时长 ${job.duration} 秒</span>${job.started ? `<span>实际已用 ${Math.max(0, Math.round((job.finished || Date.now() / 1000) - job.started))} 秒</span>` : ""}</div>${job.result?.scores ? `<p class="number">任务分 ${job.result.scores.map((x, i) => `选手 ${i + 1}：${x}`).join(" / ")} · ${job.result.tie ? "并列" : `选手 ${job.result.winners[0] + 1} 获胜`}</p>` : ""}<div class="row"><button class="button ghost" type="button" data-attempts="${job.id}">运行记录</button>${job.artifacts_expired ? '<span class="badge neutral">画面已按保留期清理，成绩保留</span>' : ""}${job.kind !== "check" ? `<button class="button ghost" type="button" data-diagnostics="${job.id}">运行诊断</button>` : ""}${["failed", "cancelled"].includes(job.state) && (admin || job.kind === "practice") ? `<button class="button" type="button" data-retry="${job.id}">按原配置重试</button>` : ""}${job.kind !== "check" ? `<button type="button" class="button" data-watch="${job.id}">${job.state === "running" ? "查看运行画面" : "查看结果与回放"}</button>` : ""}${active && (admin || job.kind === "practice") ? `<button type="button" class="button ghost" data-cancel="${job.id}">取消${job.kind === "practice" ? "练习" : "场次"}</button>` : ""}${admin && job.kind === "official" && job.state === "completed" && !job.published && !job.tournament_id ? `<button type="button" class="button primary" data-publish="${job.id}">发布正式成绩与回放</button>` : ""}${job.published ? '<span class="badge good">正式成绩已发布</span>' : ""}</div></article>`;
 }
 function practiceJobsHTML() {
     const rows = state.jobs.filter((j) => j.kind === "practice");
@@ -233,7 +266,7 @@ function docsHTML() {
   "name": "我的城市搜索策略",
   "api_version": 1,
   "entry_point": "policy:Policy",
-  "environment": "${esc(n.environment || "arena-python-v1")}"
+  "environment": "${esc(n.environment || "arena-python-v2")}"
 }</pre></details></section><section class="panel stack"><span class="step-label">统一环境</span><h2>离线运行，依赖保持一致</h2><div id="environment-detail" class="tight">${environmentHTML()}</div><p class="small muted">不临时安装依赖或下载模型。默认环境使用 CPU；PyTorch 与 GPU 支持以已发布的运行环境列表为准。额外依赖由管理员统一发布。</p></section></div><section class="panel stack"><h2>输入观测与动作接口</h2><div class="table-wrap"><table class="table"><thead><tr><th>你能看到什么</th><th>字段与约定</th></tr></thead><tbody><tr><td>摄像头与深度</td><td><code>visual.rgb</code> uint8 / H×W×3；<code>visual.depth</code> 沿光轴的米制深度；图像 10 Hz</td></tr><tr><td>机器人状态</td><td><code>proprio</code>：关节角、角速度、wxyz 姿态、脚部接触指示</td></tr><tr><td>任务与自身信息</td><td><code>tasks</code>：公共及自己的任务；<code>game</code>：自己的生命、分数和冷却</td></tr><tr><td>输出关节动作</td><td><code>joint_targets</code>：29 个有限实数，单位 rad，按观测 <code>joint_names</code> 顺序</td></tr><tr><td>输出开火请求</td><td><code>fire</code>：True / False，实际开火由裁判规则决定</td></tr></tbody></table></div><pre>class Policy:
     def __init__(self, player_id=0, config=None):
         self.player_id = player_id
@@ -253,7 +286,7 @@ function environmentHTML() {
                   .map(([key, val]) => esc(key + " " + val))
                   .join(" · ")}</p>`
             : ""
-    }<p class="small">环境 <code>${esc(n.environment || "arena-python-v1")}</code></p>${n.image_id ? `<p class="small muted environment-value">镜像摘要 ${esc(n.image_id)}</p>` : ""}`;
+    }<p class="small">环境 <code>${esc(n.environment || "arena-python-v2")}</code></p>${n.image_id ? `<p class="small muted environment-value">镜像摘要 ${esc(n.image_id)}</p>` : ""}`;
 }
 function requestsHTML(admin) {
     const rows = state.requests;
@@ -263,7 +296,7 @@ function requestsHTML(admin) {
 }
 function adminQueueHTML() {
     const entries = state.entries;
-    return `<div class="stack"><section class="panel stack"><div class="row between"><div class="tight"><h2>练习队列管理</h2><p class="small muted">正式比赛优先安排下一局，已开始的练习继续运行。</p></div><button class="button" type="button" data-action="toggle-queue">${state.env?.practice_paused ? "恢复接收练习" : "暂停接收新练习"}</button></div><span class="small muted">当前：${state.env?.practice_paused ? "暂停接收新练习" : "接收练习"}</span></section><section class="panel stack"><h2>安排正式比赛</h2>${entries.length >= 2 ? `<form id="schedule-form" class="stack"><div class="split"><label class="field">选手 A / 已锁定版本<select class="input" name="user_a">${entries.map((e) => `<option value="${e.user_id}">${esc(e.username + " / " + version(e) + " · " + e.name)}</option>`).join("")}</select></label><label class="field">选手 B / 已锁定版本<select class="input" name="user_b">${entries.map((e, i) => `<option value="${e.user_id}" ${i === 1 ? "selected" : ""}>${esc(e.username + " / " + version(e) + " · " + e.name)}</option>`).join("")}</select></label></div><div class="split"><label class="field">场景<select class="input" name="scene"><option value="cyber_city">霓虹城市</option><option value="room">房间</option></select></label><label class="field">仿真时长（秒）<input class="input" type="number" name="duration" min="1" max="120" value="60" required></label></div><button class="button primary" type="submit">加入正式比赛队列</button><p class="form-error" id="schedule-error" role="alert" hidden></p></form>` : empty("还需要两名已报名选手", "让选手先上传策略、通过接口检查并锁定参赛版本。")}<div class="table-wrap"><table class="table"><thead><tr><th>已报名选手</th><th>固定版本</th><th>操作</th></tr></thead><tbody>${entries.map((e) => `<tr><td>${esc(e.username)}</td><td>${esc(version(e) + " · " + e.name)}</td><td><button class="button ghost" type="button" data-unlock="${e.user_id}">解锁报名</button></td></tr>`).join("")}</tbody></table></div></section><section><div class="section-title"><h2>运行与等待中的场次</h2><button class="button ghost" type="button" data-action="refresh">刷新状态</button></div><div id="admin-jobs" class="job-list">${adminJobsHTML()}</div></section></div>`;
+    return `<div class="stack"><section class="panel stack" id="competition-controls">${competitionControlsHTML()}</section><section class="panel stack"><h2>安排正式比赛</h2>${entries.length >= 2 ? `<form id="schedule-form" class="stack"><div class="split"><label class="field">选手 A / 已锁定版本<select class="input" name="user_a">${entries.map((e) => `<option value="${e.user_id}">${esc(e.username + " / " + version(e) + " · " + e.name)}</option>`).join("")}</select></label><label class="field">选手 B / 已锁定版本<select class="input" name="user_b">${entries.map((e, i) => `<option value="${e.user_id}" ${i === 1 ? "selected" : ""}>${esc(e.username + " / " + version(e) + " · " + e.name)}</option>`).join("")}</select></label></div><div class="split"><label class="field">场景<select class="input" name="scene"><option value="cyber_city">霓虹城市</option><option value="room">房间</option></select></label><label class="field">仿真时长（秒）<input class="input" type="number" name="duration" min="1" max="120" value="60" required></label></div><button class="button primary" type="submit">开始正式比赛并进入比赛模式</button><p class="form-error" id="schedule-error" role="alert" hidden></p></form>` : empty("还需要两名已报名选手", "让选手先上传策略、通过接口检查并锁定参赛版本。")}<div class="table-wrap"><table class="table"><thead><tr><th>已报名选手</th><th>固定版本</th><th>操作</th></tr></thead><tbody>${entries.map((e) => `<tr><td>${esc(e.username)}</td><td>${esc(version(e) + " · " + e.name)}</td><td><button class="button ghost" type="button" data-unlock="${e.user_id}">解锁报名</button></td></tr>`).join("")}</tbody></table></div></section><section><div class="section-title"><h2>运行与等待中的场次</h2><button class="button ghost" type="button" data-action="refresh">刷新状态</button></div><div id="admin-jobs" class="job-list">${adminJobsHTML()}</div></section></div>`;
 }
 function adminJobsHTML() {
     return state.jobs.length
@@ -358,8 +391,15 @@ async function sync(full = false) {
         "runtimes",
     ];
     if (state.me.role === "admin") {
-        paths.push("/admin/users", "/admin/invites", "/admin/deployment", "/admin/operations");
-        keys.push("users", "invites", "deployment", "operations");
+        paths.push(
+            "/admin/users",
+            "/admin/invites",
+            "/admin/deployment",
+            "/admin/operations",
+            "/admin/backups",
+            "/admin/runs?" + new URLSearchParams(state.runFilters || {}),
+        );
+        keys.push("users", "invites", "deployment", "operations", "backups", "runResults");
     }
     const results = await Promise.all(
         paths.map((p) =>
@@ -401,6 +441,8 @@ function updateLive() {
         }
     };
     patch("node-badge", nodeBadge());
+    patch("competition-banner", competitionBannerHTML());
+    patch("competition-controls", competitionControlsHTML());
     patch("versions-table", versionsHTML());
     patch("submission-report", reportHTML());
     patch("practice-jobs", practiceJobsHTML());
@@ -425,7 +467,7 @@ function updateLive() {
         if (submit) submit.disabled = !ready().length;
     }
     patch("tournament-boards", tournamentBoardsHTML());
-    if (state.view === "operations") render();
+    if (state.view === "operations" && !document.activeElement?.closest("form")) render();
     patch("runtime-slot", runtimeHTML());
     patch("environment-detail", environmentHTML());
     patch("deployment-detail", deploymentHTML());
@@ -438,6 +480,7 @@ function updateLive() {
     updateSelect("practice-opponent", ready(), true);
     const practiceSubmit = document.querySelector("#practice-form button[type=submit]");
     if (practiceSubmit) practiceSubmit.disabled = !ready().length;
+    applyModeRestrictions();
 }
 function setView(view) {
     if (!(view in titles) || (view === "admin" && state.me.role !== "admin")) return;
@@ -656,17 +699,20 @@ function togglePlay() {
     if (state.playing) {
         if (state.frameIndex >= state.watch.replay.frames.length - 1) state.frameIndex = 0;
         drawFrame();
-        playTimer = setInterval(() => {
-            if (!state.watch) return;
-            if (state.frameIndex < state.watch.replay.frames.length - 1) {
-                state.frameIndex++;
-                drawFrame();
-            } else {
-                state.playing = false;
-                clearInterval(playTimer);
-                document.getElementById("replay-play").textContent = "播放";
-            }
-        }, 500);
+        playTimer = setInterval(
+            () => {
+                if (!state.watch) return;
+                if (state.frameIndex < state.watch.replay.frames.length - 1) {
+                    state.frameIndex++;
+                    drawFrame();
+                } else {
+                    state.playing = false;
+                    clearInterval(playTimer);
+                    document.getElementById("replay-play").textContent = "播放";
+                }
+            },
+            1000 / (state.watch.replay.fps || 2),
+        );
     }
 }
 async function refreshWatch() {
@@ -858,6 +904,19 @@ document.addEventListener("click", async (event) => {
             await sync();
             toast("状态已更新。");
             button.disabled = false;
+        }
+        if (button.dataset.action === "competition-mode") {
+            button.disabled = true;
+            await api("/admin/competition-mode", {
+                method: "POST",
+                body: { enabled: !state.env?.competition_mode },
+            });
+            await sync(true);
+            toast(
+                state.env.competition_mode
+                    ? "已进入比赛模式，练习与检查已取消。"
+                    : "已恢复日常使用，取消的任务不会自动重跑。",
+            );
         }
         if (button.dataset.action === "toggle-queue") {
             await api("/admin/queue/toggle", { method: "POST" });

@@ -13,7 +13,7 @@ function leagueHTML() {
     const boards = tournamentBoardsHTML();
     const form =
         state.me.role === "admin"
-            ? `<section class="panel stack"><h2>创建公平循环赛</h2><p class="muted">每组选手使用相同布局进行两场比赛，交换出生位置。创建后固定所有参赛版本。</p><form id="tournament-form" class="stack"><label class="field">赛事名称<input class="input" name="name" maxlength="60" required></label><div class="split"><label class="field">重复布局数<input class="input" name="rounds" type="number" min="1" max="5" value="2" required></label><label class="field">每局仿真秒数<input class="input" name="duration" type="number" min="1" max="120" value="60" required></label></div><label class="field">场景<select class="input" name="scene"><option value="cyber_city">城市检索</option><option value="room">房间检索</option></select></label><fieldset><legend>已报名选手（至少两人，必须使用同一环境）</legend>${state.entries.map((e) => `<label class="check-row"><input type="checkbox" name="entrant" value="${e.user_id}"> ${esc(e.username)} / ${version(e)}</label>`).join("") || "<p>暂无报名选手</p>"}</fieldset><button class="button primary" type="submit">生成循环赛程</button><p id="tournament-error" class="form-error" role="alert" hidden></p></form></section>`
+            ? `<section class="panel stack"><h2>创建公平循环赛</h2><p class="muted">每组选手使用相同布局进行两场比赛，交换出生位置。创建后固定所有参赛版本，并立即进入比赛模式，取消练习与检查、禁止上传。</p><form id="tournament-form" class="stack"><label class="field">赛事名称<input class="input" name="name" maxlength="60" required></label><div class="split"><label class="field">重复布局数<input class="input" name="rounds" type="number" min="1" max="5" value="2" required></label><label class="field">每局仿真秒数<input class="input" name="duration" type="number" min="1" max="120" value="60" required></label></div><label class="field">场景<select class="input" name="scene"><option value="cyber_city">城市检索</option><option value="room">房间检索</option></select></label><fieldset><legend>已报名选手（至少两人，必须使用同一环境）</legend>${state.entries.map((e) => `<label class="check-row"><input type="checkbox" name="entrant" value="${e.user_id}"> ${esc(e.username)} / ${version(e)}</label>`).join("") || "<p>暂无报名选手</p>"}</fieldset><button class="button primary" type="submit">生成赛程并开始比赛模式</button><p id="tournament-error" class="form-error" role="alert" hidden></p></form></section>`
             : "";
     return (
         heading("赛事与总排行榜", "多布局、交换出生位置，以固定版本比较策略表现。") +
@@ -27,13 +27,13 @@ function starterHTML() {
 
 function runtimeHTML() {
     const data = state.runtimes || { published: [], profiles: [] };
-    return `<section class="panel stack section-space"><h2>模型运行环境</h2><p>选手在 submission.json 中选择已发布的环境。双方环境一致才能比赛，环境镜像固定后不覆盖。</p>${data.published.map((r) => `<div class="row between"><code>${esc(r.id)}</code><span class="badge neutral">${r.gpu ? "GPU" : "CPU"}</span><span class="small muted">${esc(r.status)}</span><a class="button ghost" href="/api/template?kind=walking&environment=${encodeURIComponent(r.id)}">下载该环境示例</a></div>`).join("")}${
+    return `<section class="panel stack section-space"><h2>模型运行环境</h2><p>选手在 submission.json 中选择已发布的环境。双方环境一致才能比赛，环境镜像固定后不覆盖。</p>${data.published.map((r) => `<div class="row between"><code>${esc(r.id)}</code>${r.id === "arena-python-v2" ? ' <span class="badge good">安全更新环境</span>' : ""}<span class="badge neutral">${r.gpu ? "GPU" : "CPU"}</span><span class="small muted">${esc(r.status)}</span><a class="button ghost" href="/api/template?kind=walking&environment=${encodeURIComponent(r.id)}">下载该环境示例</a></div>`).join("")}${
         state.me.role === "admin"
             ? `<form id="runtime-form" class="stack"><label class="field">准备新的推理环境<select class="input" name="environment">${data.profiles
                   .filter((p) => !data.published.some((r) => r.id === p.id && r.image_id))
                   .map(
                       (p) =>
-                          `<option value="${p.id}">${esc(p.id)} · ${p.gpu ? "需要 NVIDIA GPU" : "CPU"}</option>`,
+                          `<option value="${p.id}">${esc(p.id)}${p.recommended ? "（推荐）" : ""} · ${p.gpu ? "需要 NVIDIA GPU" : "CPU"}</option>`,
                   )
                   .join(
                       "",
@@ -42,11 +42,36 @@ function runtimeHTML() {
     }</section>`;
 }
 
+function runRowsHTML(data = state.runResults || {}) {
+    const rows = data.rows || [];
+    return `<p class="small muted">共 ${data.total || 0} 条 · 第 ${data.page || 1} 页，每页 50 条</p><div class="table-wrap"><table class="table"><thead><tr><th>场次 / 类型</th><th>尝试</th><th>状态 / 原因</th><th>心跳 / 时间</th><th>操作</th></tr></thead><tbody>${rows.map((r) => `<tr><td><span class="mono">${esc(r.job_id.slice(0, 8))}</span> · ${esc(r.kind)}</td><td>${r.number || "未启动"}</td><td>${statusBadge(r.state || r.job_state)}<div class="small">${esc(r.reason || "—")}</div></td><td class="small">${date(r.heartbeat || r.started)}</td><td><button class="button ghost" type="button" data-attempts="${r.job_id}">记录与日志</button>${["queued", "waiting_node", "preparing", "running"].includes(r.job_state) ? `<button class="button" type="button" data-terminate="${r.job_id}">终止</button>` : ""}</td></tr>`).join("")}</tbody></table></div><div class="row"><button class="button" type="button" data-runs-page="${Math.max(1, (data.page || 1) - 1)}" ${(data.page || 1) <= 1 ? "disabled" : ""}>上一页</button><button class="button" type="button" data-runs-page="${(data.page || 1) + 1}" ${(data.page || 1) * 50 >= (data.total || 0) ? "disabled" : ""}>下一页</button></div>`;
+}
 function operationsHTML() {
-    const o = state.operations || {};
+    const o = state.operations || {},
+        perf = o.performance || {},
+        security = o.security || {},
+        filter = state.runFilters || {};
+    const backups = state.backups || [];
+    const locked = state.env?.competition_mode;
     return (
-        heading("后台维护", "自动保存账号与原始提交，保留比赛成绩，管理可回收的练习文件。") +
-        `<div class="stack" id="operations-content"><section class="panel stack"><h2>备份与保留</h2><p>最近成功备份：${date(o.last_backup)} · 可用磁盘：${o.free_gb ?? "—"} GB</p><p>每天备份数据库和提交原包，保留最近 ${o.backup_keep || 7} 份。练习画面与日志保留 ${o.practice_retention_days || 30} 天；正式比赛与成绩保留。</p><p class="small muted">备份存放在本机数据目录，建议另做异地备份。回放文件不包含在快照中。恢复命令只写入全新目录，避免覆盖现有数据。</p><div class="row"><button class="button primary" type="button" data-release-action="backup">立即备份</button><button class="button" type="button" data-release-action="maintenance">执行到期清理</button></div></section><section class="panel stack"><h2>待处理告警</h2>${(o.alerts || []).map((a) => `<article class="job"><p>${esc(a.message)}</p><div class="row between"><span class="small muted">${date(a.created)}</span><button class="button ghost" type="button" data-resolve-alert="${a.id}">标记已处理</button></div></article>`).join("") || '<p class="muted">暂无待处理告警</p>'}</section></div>`
+        heading("后台维护", "完整备份、恢复演练、运行监控与安全检查。") +
+        `<div class="stack" id="operations-content">
+    <section class="panel stack"><h2>运行状态</h2><p>调度器：${o.scheduler?.thread_alive ? "运行中" : "未启动"} · 最近心跳 ${date(o.scheduler?.heartbeat)} · ${o.scheduler?.cleanup_pending ? "正在释放资源" : "资源清理正常"}</p><p>可用磁盘 ${o.free_gb ?? "—"} GB · 轨迹与回放 ${((o.artifact_bytes || 0) / 1024 ** 2).toFixed(1)} MB</p><p class="small">${
+        Object.entries(o.queue || {})
+            .map(([k, v]) => `${esc(labels[k] || k)} ${v}`)
+            .join(" · ") || "暂无场次"
+    }</p>${o.scheduler?.last_error ? `<p class="form-error">${esc(o.scheduler.last_error)}</p>` : ""}</section>
+    <section class="panel stack"><h2>备份与恢复演练</h2><p>最近成功备份：${date(o.last_backup)} · 最近恢复演练：${date(o.last_drill?.finished)} ${o.last_drill?.verified ? "通过" : ""}</p><p>备份包含数据库、提交原包和已结束场次的轨迹、回放、日志，保留最近 ${o.backup_keep || 7} 份。恢复演练会在临时目录检查产物与账号，再清理演练副本。</p><div class="row"><button class="button primary" type="button" data-release-action="backup" ${locked ? "disabled" : ""}>立即完整备份</button><button class="button" type="button" data-release-action="maintenance" ${locked ? "disabled" : ""}>到期清理</button></div><div class="table-wrap"><table class="table"><thead><tr><th>快照</th><th>文件 / 大小</th><th>状态</th><th>操作</th></tr></thead><tbody>${backups.map((b) => `<tr><td>${esc(b.name)}</td><td>${b.artifacts || 0} 项产物 · ${((b.bytes || 0) / 1024 ** 2).toFixed(1)} MB</td><td>${b.complete ? "完整" : "未完成"}</td><td><button class="button" type="button" data-drill="${b.name}" ${!b.complete || locked ? "disabled" : ""}>恢复演练</button></td></tr>`).join("")}</tbody></table></div><p class="small muted">备份保存在本机；需要时可另外复制到其他磁盘。恢复只写入新目录。</p><p id="drill-result" role="status"></p></section>
+    <section class="panel stack"><h2>运行记录筛选</h2><form id="runs-filter-form" class="stack"><div class="split"><label class="field">场次状态<select class="input" name="state"><option value="">全部</option>${["queued", "waiting_node", "preparing", "running", "completed", "failed", "cancelled"].map((k) => `<option value="${k}" ${filter.state === k ? "selected" : ""}>${esc(labels[k] || k)}</option>`).join("")}</select></label><label class="field">类型<select class="input" name="kind"><option value="">全部</option>${["official", "practice", "check"].map((k) => `<option value="${k}" ${filter.kind === k ? "selected" : ""}>${esc({ official: "正式比赛", practice: "练习", check: "检查" }[k])}</option>`).join("")}</select></label></div><div class="split"><label class="field">赛事<select class="input" name="tournament_id"><option value="">全部</option>${(state.tournaments || []).map((t) => `<option value="${t.id}" ${filter.tournament_id === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label><label class="field">提交版本<select class="input" name="submission_id"><option value="">全部</option>${state.submissions.map((v) => `<option value="${v.id}" ${filter.submission_id === v.id ? "selected" : ""}>${esc(v.username + " / " + version(v) + " " + v.name)}</option>`).join("")}</select></label></div><div class="split"><label class="field">失败 / 结束原因<input class="input" name="reason" value="${esc(filter.reason || "")}" placeholder="例如 heartbeat_timeout、execution_failed"></label><label class="field">第几次运行<input class="input" name="attempt_number" type="number" min="1" value="${esc(filter.attempt_number || "")}"></label></div><button class="button" type="submit">筛选记录</button><p class="form-error" id="runs-filter-error" hidden></p></form><div id="run-search-results">${runRowsHTML()}</div></section>
+    <section class="panel stack"><h2>回放性能设置</h2><p class="small muted">只调整网页录像；机器人 RGB-D 10 Hz、动作 50 Hz 与物理规则保持固定。已有场次重试复用首次运行的设置。</p><form id="performance-form" class="stack"><div class="split"><label class="field">练习回放帧率<input class="input" name="practice_replay_fps" type="number" min="0.2" max="10" step="0.2" value="${perf.practice_replay_fps || 2}" required></label><label class="field">正式赛回放帧率<input class="input" name="official_replay_fps" type="number" min="0.2" max="10" step="0.2" value="${perf.official_replay_fps || 1}" required></label></div><label class="field">JPEG 质量<input class="input" name="jpeg_quality" type="number" min="40" max="95" value="${perf.jpeg_quality || 76}" required></label><label class="check-row"><input type="checkbox" name="spectator_view" ${perf.spectator_view !== false ? "checked" : ""}>生成裁判总览画面（关闭后仍保存选手视角和完整轨迹）</label><button class="button" type="submit" ${locked ? "disabled" : ""}>保存回放设置</button><p class="form-error" id="performance-error" hidden></p></form></section>
+    <section class="panel stack"><h2>固定镜像安全检查</h2><p class="small">本次报告环境：<code>${esc(security.environment || "尚未选择")}</code>${security.stale ? " · 漏洞库已过期，请重新扫描" : ""}</p><p>${esc(security.message || "尚未运行")} · ${date(security.finished)}</p><p class="small">${security.isolation ? "容器约束检查通过；" : ""}${Object.entries(
+        security.vulnerabilities || {},
+    )
+        .map(([k, v]) => `${esc(k)} ${v}`)
+        .join(
+            " · ",
+        )}</p><p class="small muted">发行版已有修复包：${security.fixable_records ?? "—"} 条；暂无修复包需跟踪：${security.unfixed_records ?? "—"} 条。</p>${(security.environments || []).map((r) => `<p class="small"><code>${esc(r.environment)}</code> · ${date(r.finished)} · ${esc(r.state)} · HIGH ${r.vulnerabilities?.HIGH ?? "—"} / CRITICAL ${r.vulnerabilities?.CRITICAL ?? "—"}</p>`).join("")}<form id="security-form" class="stack"><label class="field">已发布环境<select class="input" name="environment">${(state.runtimes?.published || []).map((r) => `<option value="${r.id}" ${r.id === security.environment ? "selected" : ""}>${esc(r.id)}</option>`).join("")}</select></label><button class="button" type="submit" ${locked || security.state === "running" ? "disabled" : ""}>隔离自检并扫描漏洞</button><p class="form-error" id="security-error" hidden></p></form><details><summary>漏洞明细与可修复版本</summary><div class="table-wrap"><table class="table"><thead><tr><th>等级</th><th>编号 / 依赖</th><th>当前版本 → 修复版本</th></tr></thead><tbody>${(security.findings || []).map((f) => `<tr><td>${esc(f.Severity)}</td><td>${esc(f.VulnerabilityID)} / ${esc(f.PkgName)}</td><td>${esc(f.InstalledVersion)} → ${esc(f.FixedVersion || "当前发行版暂无修复包")}</td></tr>`).join("")}</tbody></table></div></details><p class="small muted">检查只针对所选镜像与已列出的隔离约束；发现漏洞会生成告警。更新依赖需另发环境版本。</p></section>
+    <section class="panel stack"><h2>待处理告警</h2>${(o.alerts || []).map((a) => `<article class="job"><p>${esc(a.message)}</p><div class="row between"><span class="small muted">${date(a.created)}</span><button class="button ghost" type="button" data-resolve-alert="${a.id}">标记已处理</button></div></article>`).join("") || '<p class="muted">暂无待处理告警</p>'}</section></div>`
     );
 }
 
@@ -96,6 +121,29 @@ async function showDiagnostics(id) {
 document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
+    if (form.id === "runs-filter-form")
+        return formRequest(form, "runs-filter-error", async (data) => {
+            state.runFilters = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== ""));
+            state.runFilters.page = 1;
+            state.runResults = await api("/admin/runs?" + new URLSearchParams(state.runFilters));
+            document.getElementById("run-search-results").innerHTML = runRowsHTML();
+        });
+    if (form.id === "performance-form")
+        return formRequest(form, "performance-error", async (data) => {
+            data.practice_replay_fps = Number(data.practice_replay_fps);
+            data.official_replay_fps = Number(data.official_replay_fps);
+            data.jpeg_quality = Number(data.jpeg_quality);
+            data.spectator_view = form.elements.spectator_view.checked;
+            await api("/admin/performance", { method: "POST", body: data });
+            await sync(true);
+            toast("回放设置已保存，下次新场次生效。");
+        });
+    if (form.id === "security-form")
+        return formRequest(form, "security-error", async (data) => {
+            await api("/admin/security", { method: "POST", body: data });
+            await sync(true);
+            toast("安全检查已启动。");
+        });
     if (form.id === "tournament-form")
         return formRequest(form, "tournament-error", async (data) => {
             data.users = [...form.querySelectorAll('[name="entrant"]:checked')].map((x) => x.value);
@@ -124,12 +172,76 @@ document.addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     try {
+        if (button.dataset.drill) {
+            button.disabled = true;
+            const result = await api("/admin/restore-drill", {
+                method: "POST",
+                body: { name: button.dataset.drill },
+            });
+            await sync(true);
+            toast(`恢复演练通过，已校验 ${result.artifacts} 项产物。`);
+        }
+        if (button.dataset.terminate) {
+            button.disabled = true;
+            await api("/admin/jobs/" + button.dataset.terminate + "/terminate", { method: "POST" });
+            await sync(true);
+            toast("已终止场次，正在释放资源，不会自动重跑。");
+        }
+        if (button.dataset.runsPage) {
+            state.runFilters = { ...(state.runFilters || {}), page: button.dataset.runsPage };
+            state.runResults = await api("/admin/runs?" + new URLSearchParams(state.runFilters));
+            document.getElementById("run-search-results").innerHTML = runRowsHTML();
+        }
         if (button.dataset.tournamentPublish) {
             await api("/admin/tournaments/" + button.dataset.tournamentPublish + "/publish", {
                 method: "POST",
             });
             await sync(true);
             toast("赛事总榜与回放已发布。");
+        }
+        if (button.dataset.attempts) {
+            const id = button.dataset.attempts;
+            const data = await api("/jobs/" + id + "/attempts");
+            const history = await api("/jobs/" + id + "/history");
+            const job = state.jobs.find((j) => j.id === id);
+            const admin = state.me.role === "admin";
+            closeDialog();
+            document.getElementById("dialog-title").textContent = "运行记录";
+            document.getElementById("dialog-body").innerHTML =
+                data.attempts
+                    .map(
+                        (a) =>
+                            `<section class="panel section-space"><h3>第 ${a.number} 次运行 · ${esc(labels[a.state] || a.state)}</h3><p>${date(a.started)} → ${a.finished ? date(a.finished) : "运行中"}</p><p>${esc(a.message)}</p><p class="small muted">原因：${esc(a.reason || "尚未结束")}</p><div class="row">${[
+                                0, 1,
+                            ]
+                                .filter(
+                                    (p) => admin || job?.players[p]?.username === state.me.username,
+                                )
+                                .map(
+                                    (p) =>
+                                        `<button class="button" type="button" data-attempt-log="${a.id}" data-job-id="${id}" data-player="${p}">选手 ${p + 1} 日志</button>`,
+                                )
+                                .join(
+                                    "",
+                                )}${admin ? `<button class="button" type="button" data-executor-log="${a.id}" data-job-id="${id}">执行日志</button>` : ""}</div>${admin ? `<details><summary>固定版本与比赛配置</summary><pre>${esc(JSON.stringify(a.snapshot, null, 2))}</pre></details>` : ""}</section>`,
+                    )
+                    .join("") || "<p>尚未开始执行；等待期间的取消原因保存在场次记录中。</p>";
+            document
+                .getElementById("dialog-body")
+                .insertAdjacentHTML(
+                    "beforeend",
+                    `<details><summary>任务状态轨迹</summary>${history.events.map((e) => `<p class="small">${date(e.created)} · ${esc(e.from_state || "新建")} → ${esc(e.to_state)} ${esc(e.message || "")}</p>`).join("")}</details>`,
+                );
+            dialog.showModal();
+        }
+        if (button.dataset.attemptLog || button.dataset.executorLog) {
+            const url = button.dataset.attemptLog
+                ? `/jobs/${button.dataset.jobId}/attempts/${button.dataset.attemptLog}/logs/${button.dataset.player}`
+                : `/admin/jobs/${button.dataset.jobId}/attempts/${button.dataset.executorLog}/executor-log`;
+            const data = await api(url);
+            const output = document.createElement("pre");
+            output.textContent = data.text;
+            button.closest("section").append(output);
         }
         if (button.dataset.diagnostics) await showDiagnostics(button.dataset.diagnostics);
         if (button.dataset.retry) {

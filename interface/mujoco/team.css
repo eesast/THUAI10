@@ -1,0 +1,76 @@
+.team-page {
+    max-width: 1280px;
+    margin: auto;
+    padding: 28px;
+}
+.team-page .hero {
+    margin-top: 24px;
+}
+.team-page #notice {
+    color: #83e2d8;
+    white-space: pre-wrap;
+}
+.team-page #notice.error {
+    color: #f99;
+}
+.team-page pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    line-height: 1.8;
+}
+.team-page progress {
+    width: 100%;
+}
+.team-page .timeline {
+    max-height: 340px;
+    overflow: auto;
+}
+.team-page .timeline button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    margin: 6px 0;
+}
+.team-page .replay-stage img {
+    max-width: 100%;
+    display: block;
+    margin: auto;
+}
+.team-page #route-map svg {
+    width: 100%;
+    max-height: 600px;
+    background: #0b1020;
+    border-radius: 12px;
+}
+.team-page input[type="range"] {
+    flex: 1;
+    min-width: 100px;
+}
+.team-page details {
+    padding: 12px 0;
+}
+.team-page .table td {
+    white-space: normal;
+}
+.team-page #team-candidates label {
+    padding: 12px;
+    border: 1px solid #34405a;
+    border-radius: 8px;
+}
+@media (max-width: 600px) {
+    .team-page {
+        padding: 14px;
+    }
+    .team-page h1 {
+        font-size: 32px;
+    }
+    .team-page .row {
+        flex-wrap: wrap;
+    }
+}
+
+#team-log {
+    max-height: 420px;
+    overflow: auto;
+}

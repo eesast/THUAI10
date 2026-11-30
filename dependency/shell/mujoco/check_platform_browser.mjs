@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../logic/mujoco");
 const output = path.join(root, "artifacts", "platform_validation", "browser-" + Date.now());
 await fs.mkdir(output, { recursive: true });
-const python = path.join(root, ".venv", "Scripts", "python.exe");
+const python = process.env.ARENA_PYTHON || path.join(root, ".venv", "Scripts", "python.exe");
 const port = 8766;
 const url = `http://127.0.0.1:${port}`;
 const server = spawn(
@@ -47,7 +47,7 @@ try {
         python,
         [
             "-c",
-            "import sys;from pathlib import Path;from embodied_arena.platform.packages import template_zip;Path(sys.argv[1]).write_bytes(template_zip('arena-python-v1'))",
+            "import sys;from pathlib import Path;from embodied_arena.platform.packages import template_zip;Path(sys.argv[1]).write_bytes(template_zip('arena-python-v2'))",
             fixture,
         ],
         { cwd: root, windowsHide: true },
@@ -105,7 +105,14 @@ try {
                 reject(new Error("CDP timeout: " + method));
             }, 15000);
             pending.set(id, { resolve, reject, timer });
-            ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+            ws.send(
+                JSON.stringify({
+                    id,
+                    method,
+                    params,
+                    ...(sessionId ? { sessionId } : {}),
+                }),
+            );
         });
     }
     const { browserContextId } = await send("Target.createBrowserContext", {
@@ -115,7 +122,10 @@ try {
         url: "about:blank",
         browserContextId,
     });
-    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+    const { sessionId } = await send("Target.attachToTarget", {
+        targetId,
+        flatten: true,
+    });
     const command = (method, params) => send(method, params, sessionId);
     debugCommand = command;
     await command("Page.enable");
@@ -184,7 +194,10 @@ try {
         15000,
     );
     await screenshot("setup-desktop");
-    await fields({ "[name=username]": "browser_admin", "[name=password]": password });
+    await fields({
+        "[name=username]": "browser_admin",
+        "[name=password]": password,
+    });
     await submit("auth-form");
     await until(
         "Boolean(document.querySelector('.shell'))",
@@ -236,7 +249,10 @@ try {
         nodeId: documentNode.root.nodeId,
         selector: "#zip-file",
     });
-    await command("DOM.setFileInputFiles", { nodeId: fileNode.nodeId, files: [fixture] });
+    await command("DOM.setFileInputFiles", {
+        nodeId: fileNode.nodeId,
+        files: [fixture],
+    });
     await submit("upload-form");
     await until(
         "document.querySelector('#upload-status')?.textContent.includes('已保存')",
@@ -305,7 +321,10 @@ try {
         nodeId: doc2.root.nodeId,
         selector: "#zip-file",
     });
-    await command("DOM.setFileInputFiles", { nodeId: input2.nodeId, files: [fixture] });
+    await command("DOM.setFileInputFiles", {
+        nodeId: input2.nodeId,
+        files: [fixture],
+    });
     await submit("upload-form");
     await until(
         "document.querySelector('#submission-report')?.textContent.includes('接口通过')",
@@ -355,7 +374,10 @@ try {
         await evaluate("!document.querySelector('#dialog-body').textContent"),
         "Logout clears private modal contents",
     );
-    await fields({ "[name=username]": "browser_admin", "[name=password]": password });
+    await fields({
+        "[name=username]": "browser_admin",
+        "[name=password]": password,
+    });
     await submit("auth-form");
     await until(
         "Boolean(document.querySelector('[data-view=admin]'))",
@@ -366,7 +388,10 @@ try {
         "Boolean(document.querySelector('#schedule-form'))",
         "Administrator sees both real eligible entries",
     );
-    await fields({ "#schedule-form [name=duration]": "1", "#schedule-form [name=scene]": "room" });
+    await fields({
+        "#schedule-form [name=duration]": "1",
+        "#schedule-form [name=scene]": "room",
+    });
     await submit("schedule-form");
     await until(
         "Boolean(document.querySelector('[data-publish]'))",
@@ -392,6 +417,132 @@ try {
         "!document.querySelector('[data-action=refresh-node]')?.disabled&&document.querySelector('#environment-detail')?.textContent.includes('就绪')",
         "Runtime availability refresh reaches the real Docker node",
     );
+    await click("[data-admin-tab=queue]");
+    await until(
+        "state.env.competition_mode && !state.env.execution_busy",
+        "Official scheduling enters competition mode and releases the finished executor",
+    );
+    await click("[data-attempts]");
+    await until(
+        "document.querySelector('#dialog-body')?.textContent.includes('第 1 次运行')",
+        "Per-attempt history opens from the real completed match",
+    );
+    await screenshot("attempt-history");
+    await click("#close-dialog");
+    await click("[data-action=competition-mode]");
+    await until(
+        "!state.env.competition_mode",
+        "Only explicit administrator action ends competition mode",
+    );
+    await click("[data-action=competition-mode]");
+    await until(
+        "state.env.competition_mode",
+        "Administrator can enter competition-only mode manually",
+    );
+    await click("[data-view=submissions]");
+    assert(
+        await evaluate(
+            "document.querySelector('#upload-form button[type=submit]').disabled && document.querySelector('#zip-file').disabled",
+        ),
+        "Competition mode disables file selection and upload in the real browser",
+    );
+    assert(
+        await evaluate(
+            "document.querySelector('#competition-banner').textContent.includes('暂停上传')",
+        ),
+        "Competition restriction is visibly explained",
+    );
+    await screenshot("competition-locked-upload");
+    await click("[data-view=admin]");
+    await click("[data-admin-tab=queue]");
+    await click("[data-action=competition-mode]");
+    await until("!state.env.competition_mode", "Administrator restores daily use manually");
+    await click("[data-view=submissions]");
+    assert(
+        await evaluate("!document.querySelector('#upload-form button[type=submit]').disabled"),
+        "Upload controls recover after competition mode ends",
+    );
+    await click("[data-view=operations]");
+    await until(
+        "Boolean(document.querySelector('#runs-filter-form'))",
+        "Administrator opens the monitoring and filtered-run workbench",
+    );
+    await fields({ "#runs-filter-form [name=kind]": "official" });
+    await submit("runs-filter-form");
+    await until(
+        "document.querySelector('#run-search-results')?.textContent.includes('official')",
+        "Run filters display actual official attempts",
+    );
+    await fields({
+        "#performance-form [name=official_replay_fps]": "0.4",
+        "#performance-form [name=practice_replay_fps]": "1",
+        "#performance-form [name=jpeg_quality]": "70",
+    });
+    await submit("performance-form");
+    await until(
+        "state.operations?.performance?.official_replay_fps===0.4",
+        "Administrator saves bounded replay performance settings",
+    );
+    await click("[data-release-action=backup]");
+    await until(
+        "(state.backups||[]).some(b=>b.complete&&b.artifacts>0)",
+        "Complete snapshot includes actual replay and trajectory files",
+        90000,
+    );
+    await click("[data-drill]");
+    await until(
+        "state.operations?.last_drill?.verified",
+        "Real backup restore drill passes through the browser",
+        90000,
+    );
+    await screenshot("operations-monitoring");
+    await fields({ "#security-form [name=environment]": "arena-python-v2" });
+    await submit("security-form");
+    await until(
+        'state.operations?.security?.state === "completed"',
+        "Administrator completes a real fixed-image security scan from the browser",
+        120000,
+    );
+    assert(
+        await evaluate('state.operations.security.environment === "arena-python-v2"'),
+        "Security report clearly identifies the selected runtime environment",
+    );
+    assert(
+        await evaluate(
+            "state.operations.security.vulnerabilities.HIGH === 0 && state.operations.security.vulnerabilities.CRITICAL === 0",
+        ),
+        "Real security scan reports zero high and critical records",
+    );
+    assert(
+        await evaluate(
+            'state.operations.security.environments.some(r => r.environment === "arena-python-v2")',
+        ),
+        "Per-environment security report is retained independently",
+    );
+    assert(
+        await evaluate(
+            'document.body.textContent.includes("暂无修复包需跟踪") && document.body.textContent.includes("本次报告环境")',
+        ),
+        "Security UI distinguishes unresolved records from completed repairs",
+    );
+    await screenshot("security-report");
+    await command("Emulation.setDeviceMetricsOverride", {
+        width: 390,
+        height: 1100,
+        deviceScaleFactor: 1,
+        mobile: false,
+    });
+    assert(
+        await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),
+        "Monitoring workbench fits a mobile screen",
+    );
+    await screenshot("operations-mobile");
+    await command("Emulation.setDeviceMetricsOverride", {
+        width: 1440,
+        height: 1080,
+        deviceScaleFactor: 1,
+        mobile: false,
+    });
     assert(errors.length === 0, "No browser JavaScript exceptions were observed");
     const report = {
         scope: "real browser against isolated portal data; live data unchanged",

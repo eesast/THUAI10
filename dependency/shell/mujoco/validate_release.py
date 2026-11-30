@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 def main():
     from embodied_arena.platform.app import create_app
+    from embodied_arena.platform.lifecycle import artifact_folder
     from embodied_arena.platform.settings import Settings
     from embodied_arena.platform.starter import walking_zip
     from fastapi.testclient import TestClient
@@ -64,7 +65,7 @@ def main():
         for name in ("release_alpha", "release_beta"):
             player = post("/register", {"username": name, "password": password, "invite": code})
             players.append(player["id"])
-            submission = post("/submissions", raw=walking_zip("arena-python-v1"))
+            submission = post("/submissions", raw=walking_zip(app.state.settings.environment))
             versions.append(submission["id"])
             wait(submission["check_job_id"], 150)
             post("/entries", {"submission_id": submission["id"]})
@@ -87,7 +88,9 @@ def main():
             len(metrics["players"]) == 2 and all(p["calls"] >= 2990 for p in metrics["players"]),
             "Per-policy latency metrics recorded across the complete city run",
         )
-        trajectory = __import__("numpy").load(data / "jobs" / practice["id"] / "trajectory.npz")
+        trajectory = __import__("numpy").load(
+            artifact_folder(app.state.store, practice["id"]) / "trajectory.npz"
+        )
         check(
             len(trajectory["time"]) == 3001
             and __import__("numpy").isfinite(trajectory["qpos"]).all(),
