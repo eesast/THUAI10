@@ -124,7 +124,7 @@ class Policy:
         def package(source, extra=None, manifest_updates=None):
             out = io.BytesIO()
             with (
-                zipfile.ZipFile(io.BytesIO(template_zip("arena-python-v1"))) as z,
+                zipfile.ZipFile(io.BytesIO(template_zip(app.state.settings.environment))) as z,
                 zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dest,
             ):
                 for item in z.infolist():

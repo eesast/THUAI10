@@ -7,9 +7,9 @@
 
 ## 向 THUAI10 贡献代码
 
-请遵循一下贡献流程，向 THUAI10 贡献代码
+请遵循以下贡献流程，向 THUAI10 贡献代码
 
-1. 将 `eesast/THUA10` fork 到自己的仓库中
+1. 将 `eesast/THUAI10` fork 到自己的仓库中
 2. 基于 `dev` 分支建立一个新的功能分支
 3. 在新的分支上进行修改与开发
 4. 向 `eesast/THUAI10` 的 `dev` 分支提出 pull request
@@ -17,7 +17,7 @@
 
 ## 向 THUAI10 贡献问题与思路
 
-任何对 THUAI9 的建设有新思路的开发者、发现了 THUAI10 的 BUG 的人员，均可以向本仓库提出 issue。推荐使用本仓库设置的 issue 模板。
+任何对 THUAI10 的建设有新思路的开发者、发现了 THUAI10 的 BUG 的人员，均可以向本仓库提出 issue。推荐使用本仓库设置的 issue 模板。
 
 ### 关于评论
 

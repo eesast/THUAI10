@@ -69,6 +69,7 @@ def test_deployment_is_admin_only_and_does_not_interrupt_active_match(portal):
     submission = upload(client)
     mark_ready(app, submission)
     practice = post(client, "/api/practices", {"submission_id": submission["id"]}).json()["id"]
+    app.state.store.update_job(practice, state="preparing")
     app.state.store.update_job(practice, state="running")
     assert post(client, "/api/admin/deploy").status_code == 409
     assert app.state.deployer.snapshot()["state"] == "idle"

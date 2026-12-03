@@ -27,6 +27,8 @@ def main():
     policy = None
     cached_visual = None
     cached_tasks = None
+    robot_visuals = [None, None]
+    team_references = None
     while raw := sys.stdin.buffer.readline(MAX_MESSAGE + 1):
         rid = None
         try:
@@ -39,6 +41,24 @@ def main():
                 response = {"id": rid, "ok": True}
             elif request.get("op") == "act" and policy is not None:
                 observation = request["observation"]
+                if "robots" in observation:
+                    for i, robot in enumerate(observation["robots"]):
+                        if not request.get("reuse_robot_visual", [False, False])[i]:
+                            robot_visuals[i] = robot.get("visual")
+                        robot["visual"] = copy.deepcopy(robot_visuals[i])
+                    if not request.get("reuse_team_references"):
+                        team_references = (
+                            [c["reference_rgb"] for c in observation["mission"]["cards"]],
+                            [t["reference_rgb"] for t in observation.get("public_tasks", [])],
+                        )
+                    for card, ref in zip(
+                        observation["mission"]["cards"], team_references[0], strict=True
+                    ):
+                        card["reference_rgb"] = copy.deepcopy(ref)
+                    for task, ref in zip(
+                        observation.get("public_tasks", []), team_references[1], strict=True
+                    ):
+                        task["reference_rgb"] = copy.deepcopy(ref)
                 if not request.get("reuse_visual"):
                     cached_visual = observation.get("visual")
                 if not request.get("reuse_tasks"):

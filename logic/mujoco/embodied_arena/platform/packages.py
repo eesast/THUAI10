@@ -27,9 +27,10 @@ def discard_staging(directory, parent):
         shutil.rmtree(resolved)
 
 
-def inspect_package(archive, destination, settings):
+def inspect_package(archive, destination, settings, check_allowed=lambda: None):
     """Bounded static inspection. Never import, eval, compile or execute a submission."""
     reports = []
+    check_allowed()
     try:
         with zipfile.ZipFile(archive) as z:
             entries = z.infolist()
@@ -37,6 +38,7 @@ def inspect_package(archive, destination, settings):
                 raise PackageError(f"文件数量超过 {settings.max_files} 个。")
             paths, names, total = [], set(), 0
             for item in entries:
+                check_allowed()
                 raw = item.filename
                 pieces = raw.rstrip("/").split("/")
                 if (
@@ -70,6 +72,8 @@ def inspect_package(archive, destination, settings):
                     raise PackageError(
                         "解压大小或压缩率超过上限，请移除缓存、虚拟环境或异常压缩文件。"
                     )
+                if not item.is_dir() and item.file_size > settings.max_model_bytes:
+                    raise PackageError("单文件超过模型大小上限，请使用允许大小的离线模型")
                 if not item.is_dir():
                     paths.append((item, PurePosixPath(raw)))
             if not paths:
@@ -96,8 +100,15 @@ def inspect_package(archive, destination, settings):
                 raise PackageError(f"submission.json 不是有效的 UTF-8 JSON：{e}") from e
             if not isinstance(manifest, dict):
                 raise PackageError("submission.json 顶层必须是对象。")
-            if type(manifest.get("api_version")) is not int or manifest["api_version"] != 1:
-                raise PackageError("api_version 必须是整数 1。")
+            if type(manifest.get("api_version")) is not int or manifest["api_version"] not in (
+                1,
+                2,
+            ):
+                raise PackageError("api_version 必须是整数 1 或 2。")
+            if manifest["api_version"] == 2 and (
+                manifest.get("rules_version") != "2.4" or manifest.get("robots_per_team") != 2
+            ):
+                raise PackageError("团队 API 2 必须声明 rules_version=2.4 和 robots_per_team=2")
             if manifest.get("entry_point") != "policy:Policy":
                 raise PackageError(
                     "entry_point 必须为 policy:Policy；请在 policy.py 中定义 Policy。"
@@ -126,7 +137,11 @@ def inspect_package(archive, destination, settings):
                     "state": "passed",
                     "detail": f"{len(paths)} 个文件，解压后 {total / 1024**2:.2f} MB",
                 },
-                {"name": "清单与入口", "state": "passed", "detail": "policy:Policy / API v1"},
+                {
+                    "name": "清单与入口",
+                    "state": "passed",
+                    "detail": f"policy:Policy / API v{manifest['api_version']}",
+                },
                 {
                     "name": "机器人与关节适配",
                     "state": "passed",
@@ -150,6 +165,7 @@ def inspect_package(archive, destination, settings):
             ]
             destination.mkdir(parents=True, exist_ok=False)
             for item, relative in normalized:
+                check_allowed()
                 target = destination.joinpath(*relative.parts)
                 if not target.resolve().is_relative_to(destination.resolve()):
                     raise PackageError("路径越界。")
@@ -157,6 +173,7 @@ def inspect_package(archive, destination, settings):
                 with z.open(item) as source, target.open("xb") as output:
                     copied = 0
                     while chunk := source.read(1024 * 1024):
+                        check_allowed()
                         copied += len(chunk)
                         if copied > item.file_size:
                             raise PackageError("文件实际大小与 ZIP 声明不一致。")

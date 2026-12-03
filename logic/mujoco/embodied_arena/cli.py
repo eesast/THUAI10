@@ -58,6 +58,8 @@ def run(args):
         },
     )
     output = Path(args.output)
+    if config.rules_version == "2.4":
+        raise ValueError("2.4 团队策略请使用网页 /arena 的隔离执行器；此受信 CLI 保留历史二机接口")
     output.mkdir(parents=True, exist_ok=True)
     arena = Arena(config, cameras=not args.no_cameras)
     default_policy = (
@@ -260,6 +262,16 @@ def replay(args):
                         f"\n{t:.2f}\n{stats[0, 1]:g} / {stats[0, 0]:g}\n{stats[1, 1]:g} / {stats[1, 0]:g}",
                     )
                 )
+                if "team_scores" in record:
+                    team_scores = record["team_scores"][index]
+                    labels = "REPLAY 2.4\nTime\n" + "\n".join(
+                        f"Team {i + 1} score | M0/M1 HP" for i in range(4)
+                    )
+                    values = f"\n{t:.2f}\n" + "\n".join(
+                        f"{team_scores[i]:g} | {stats[i * 2, 0]:g}/{stats[i * 2 + 1, 0]:g}"
+                        for i in range(4)
+                    )
+                    viewer.set_texts((None, None, labels, values))
                 viewer.sync()
                 time.sleep(max(0.0, float(t) / args.speed - (time.monotonic() - replay_start)))
 

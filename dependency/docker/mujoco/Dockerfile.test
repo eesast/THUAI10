@@ -1,4 +1,6 @@
-FROM public.ecr.aws/docker/library/python:3.13-slim
+# Test-only image: pin the same official Python manifest without the ECR mirror's
+# shared anonymous download quota. This does not change any policy runtime image.
+FROM docker.io/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 update \
     && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=30 install -y --no-install-recommends \

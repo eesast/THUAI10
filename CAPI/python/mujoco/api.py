@@ -53,3 +53,24 @@ class Observation(TypedDict):
 class Action(TypedDict):
     joint_targets: NDArray[np.float64] | list[float]
     fire: bool
+
+
+class RobotAction(Action, total=False):
+    shield: bool
+    interact: Literal["scan", "pickup", "transfer", "accept", "drop", "upload", "control"] | None
+
+
+class TeamAction(TypedDict):
+    robots: list[RobotAction | None]
+    choice: int | None
+
+
+class TeamObservation(TypedDict):
+    schema_version: int
+    rules_version: str
+    team: int
+    time: float
+    remaining: float
+    robots: list[dict]
+    mission: dict
+    public_tasks: list[dict]

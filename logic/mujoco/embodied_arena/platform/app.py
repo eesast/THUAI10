@@ -23,6 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from embodied_arena.config import FRONTEND_ROOT, ROOT
 
 from .deploy import DeploymentManager
+from .lifecycle import ModeConflict, artifact_folder, cancel_job, require_daily, set_mode
 from .packages import PackageError, discard_staging, file_digest, inspect_package, template_zip
 from .queue import CompetitionQueue
 from .robot_contract import descriptor
@@ -86,6 +87,11 @@ def create_app(settings: Settings | None = None):
     ops = Operations(store, settings)
     catalog = RuntimeCatalog(store, settings)
     controller = CompetitionQueue(store, settings)
+    ops.controller = controller
+    from .security import SecurityAudit
+
+    controller.security = SecurityAudit(store, settings)
+    controller.security.controller = controller
     catalog.controller = controller
     deployer = DeploymentManager(store, settings, controller)
     attempts = defaultdict(deque)
@@ -119,6 +125,8 @@ def create_app(settings: Settings | None = None):
         try:
             yield
         finally:
+            controller.stop.set()
+            controller.security.close()
             deployer.close()
             ops.close()
             controller.close()
@@ -131,6 +139,26 @@ def create_app(settings: Settings | None = None):
     app.state.queue = controller
     app.state.settings = settings
     app.state.deployer = deployer
+
+    @app.exception_handler(ModeConflict)
+    async def mode_conflict(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    def daily(db=None):
+        if db is None:
+            if store.setting("competition_mode") == "1":
+                raise ModeConflict("正式比赛期间禁止上传、练习和策略检查，请等待管理员结束比赛模式")
+        else:
+            require_daily(db)
+
+    def ensure_startable():
+        if (
+            controller.security.state["state"] == "running"
+            or catalog.building
+            or deployer.snapshot()["state"] == "running"
+        ):
+            raise ModeConflict("请等待环境部署完成后再开始比赛")
+
     app.state.ops = ops
     app.state.catalog = catalog
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())
@@ -223,9 +251,12 @@ def create_app(settings: Settings | None = None):
         )
         if not job:
             raise HTTPException(404, "找不到场次")
+        from .team_api import participants
+
+        team_users = [p["user_id"] for p in participants(store, job)]
         if (
             user["role"] != "admin"
-            and user["id"] not in (job["player_a"], job["player_b"])
+            and user["id"] not in (job["player_a"], job["player_b"], *team_users)
             and not (job["kind"] == "official" and job["published"] and job["state"] == "completed")
         ):
             raise HTTPException(404, "找不到场次")
@@ -268,6 +299,18 @@ def create_app(settings: Settings | None = None):
             )
             for key in ("submission_a", "submission_b")
         ]
+        item["rules_version"] = job.get("rules_version", "legacy")
+        item["rotation_group"] = job.get("rotation_group")
+        item["spawn_rotation"] = job.get("spawn_rotation", 0)
+        if job.get("team_submissions"):
+            from .team_api import participants
+
+            item["players"] = [
+                {"username": p["team_name"], "name": p["name"], "revision": p["revision"]}
+                for p in participants(store, job)
+            ]
+            if user["role"] != "admin" and job["kind"] == "official" and not job["published"]:
+                item["result"] = None
         item["position"] = 0
         if job["state"] in ("queued", "waiting_node"):
             queue = store.all(
@@ -279,6 +322,8 @@ def create_app(settings: Settings | None = None):
         return item
 
     def insert_job(db, kind, owner, a, b, scene, duration, auto_practice=False):
+        if kind != "official":
+            daily(db)
         environments = [
             db.execute("SELECT environment FROM submissions WHERE id=?", (key,)).fetchone()[0]
             for key in (a, b)
@@ -306,6 +351,14 @@ def create_app(settings: Settings | None = None):
             "UPDATE jobs SET environment=?,task_set='mixed-v1' WHERE id=?",
             (environments[0], job_id),
         )
+        version = db.execute("SELECT api_version FROM submissions WHERE id=?", (a,)).fetchone()[0]
+        if version == 2:
+            if kind == "official":
+                raise HTTPException(409, "团队策略请在四队八机页面排赛")
+            db.execute(
+                "UPDATE jobs SET rules_version='2.4',scene='cyber_city',team_submissions=? WHERE id=?",
+                (json.dumps([a] * 4), job_id),
+            )
         return job_id
 
     @app.get("/api/status")
@@ -315,7 +368,8 @@ def create_app(settings: Settings | None = None):
                 store.one("SELECT id FROM users WHERE role='admin' LIMIT 1")
             ),
             "name": "THUAI10 MuJoCo",
-            "version": "0.4.0",
+            "version": "2.4",
+            "rules_version": "2.4",
         }
 
     @app.post("/api/setup")
@@ -396,6 +450,8 @@ def create_app(settings: Settings | None = None):
             "joint_names": calibration["dof_names"],
             "robot": descriptor(),
             "practice_paused": store.setting("practice_paused") == "1",
+            "competition_mode": store.setting("competition_mode") == "1",
+            "execution_busy": bool(controller.process or controller.cleanup_pending),
         }
 
     @app.get("/api/template")
@@ -440,6 +496,14 @@ def create_app(settings: Settings | None = None):
         auto_practice: bool = False,
         user=Depends(actor),
     ):
+        daily()
+        mode_epoch = store.one("SELECT count(*) AS n FROM mode_events")["n"]
+
+        def upload_allowed():
+            daily()
+            if store.one("SELECT count(*) AS n FROM mode_events")["n"] != mode_epoch:
+                raise ModeConflict("上传期间进入了比赛模式，本次上传已取消，请在比赛结束后重新上传")
+
         if len(name) > 60 or len(description) > 2000:
             raise HTTPException(400, "名称最长 60 字，说明最长 2000 字")
         with slots_lock:
@@ -460,6 +524,7 @@ def create_app(settings: Settings | None = None):
                 raise HTTPException(409, "提交版本数量已达上限，请联系管理员")
             with archive.open("xb") as output:
                 async for chunk in request.stream():
+                    upload_allowed()
                     total += len(chunk)
                     if (
                         total > settings.upload_bytes
@@ -481,12 +546,20 @@ def create_app(settings: Settings | None = None):
                         max(0, settings.user_bytes - usage["total"] - total),
                     ),
                 )
-                manifest, report = await run_in_threadpool(
-                    inspect_package,
-                    archive,
-                    settings.data / "submissions" / upload_id,
-                    inspection_settings,
-                )
+                with controller.admission:
+                    upload_allowed()
+                    controller.inspections.add(upload_id)
+                try:
+                    manifest, report = await run_in_threadpool(
+                        inspect_package,
+                        archive,
+                        settings.data / "submissions" / upload_id,
+                        inspection_settings,
+                        upload_allowed,
+                    )
+                finally:
+                    controller.inspections.discard(upload_id)
+                    controller.wake.set()
                 if total + usage["total"] + manifest["_expanded_bytes"] > settings.user_bytes:
                     raise PackageError("解压后超过账号总存储上限，请联系管理员清理历史数据")
             except PackageError as e:
@@ -497,6 +570,9 @@ def create_app(settings: Settings | None = None):
                 manifest["_expanded_bytes"] = 0
                 report = [{"name": "静态检查", "state": "failed", "detail": str(e)[:2000]}]
             with store.connect(write=True) as db:
+                daily(db)
+                if db.execute("SELECT count(*) FROM mode_events").fetchone()[0] != mode_epoch:
+                    raise ModeConflict("上传期间进入了比赛模式，本次上传已取消")
                 revision = db.execute(
                     "SELECT COALESCE(max(revision),0)+1 FROM submissions WHERE user_id=?",
                     (user["id"],),
@@ -517,6 +593,10 @@ def create_app(settings: Settings | None = None):
                         json.dumps(report, ensure_ascii=False),
                         time.time(),
                     ),
+                )
+                db.execute(
+                    "UPDATE submissions SET api_version=? WHERE id=?",
+                    (manifest.get("api_version", 1), upload_id),
                 )
                 if state == "waiting_check":
                     check_id = insert_job(
@@ -559,10 +639,12 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/submissions/{submission_id}/recheck")
     def recheck(submission_id: str, user=Depends(actor)):
+        daily()
         submission = submission_for(submission_id, user)
         if submission["state"] not in ("check_failed", "waiting_check", "checking"):
             raise HTTPException(409, "该版本无需运行重检；静态错误需要修复后上传新版本")
         with store.connect(write=True) as db:
+            daily(db)
             pending = db.execute(
                 "SELECT id FROM jobs WHERE kind='check' AND submission_a=? AND state IN ('queued','waiting_node','preparing','running')",
                 (submission_id,),
@@ -587,6 +669,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/practices")
     def practice(body: PracticeInput, user=Depends(actor)):
+        daily()
         a = submission_for(body.submission_id, user, True)
         b = submission_for(body.opponent_id or body.submission_id, user, True)
         if a["user_id"] != user["id"] or b["user_id"] != user["id"]:
@@ -615,7 +698,26 @@ def create_app(settings: Settings | None = None):
             "SELECT j.* FROM jobs j JOIN submissions a ON a.id=j.submission_a JOIN submissions b ON b.id=j.submission_b WHERE ?='admin' OR j.user_id=? OR (j.kind='official' AND (a.user_id=? OR b.user_id=? OR (j.published=1 AND j.state='completed'))) ORDER BY j.created DESC LIMIT 100",
             (user["role"], user["id"], user["id"], user["id"]),
         )
-        return [public_job(row, user) for row in rows]
+        extra = store.all(
+            "SELECT * FROM jobs WHERE rules_version='2.4' ORDER BY created DESC LIMIT 100"
+        )
+        from .team_api import participants
+
+        known = {r["id"] for r in rows}
+        rows.extend(
+            r
+            for r in extra
+            if r["id"] not in known
+            and (
+                user["role"] == "admin"
+                or any(p["user_id"] == user["id"] for p in participants(store, r))
+                or (r["published"] and r["state"] == "completed")
+            )
+        )
+        return [
+            public_job(row, user)
+            for row in sorted(rows, key=lambda r: r["created"], reverse=True)[:100]
+        ]
 
     @app.get("/api/jobs/{job_id}")
     def job_detail(job_id: str, user=Depends(actor)):
@@ -628,26 +730,39 @@ def create_app(settings: Settings | None = None):
             raise HTTPException(403, "仅能取消自己的练习")
         if job["state"] not in ("queued", "waiting_node", "preparing", "running"):
             raise HTTPException(409, "该场次已经结束")
-        store.execute(
-            "UPDATE jobs SET state='cancelled',message='已取消',finished=? WHERE id=? AND state IN ('queued','waiting_node','preparing','running')",
-            (time.time(), job_id),
-        )
+        with store.connect(write=True) as db:
+            cancel_job(db, job_id, "已主动取消，不会自动重试")
+        controller.wake.set()
         return {"ok": True}
 
     @app.get("/api/jobs/{job_id}/replay")
     def replay(job_id: str, user=Depends(actor)):
-        job_for(job_id, user)
-        path = settings.data / "jobs" / job_id / "replay.json"
+        job = job_for(job_id, user)
+        if (
+            job.get("rules_version") == "2.4"
+            and user["role"] != "admin"
+            and job["kind"] == "official"
+            and not job["published"]
+        ):
+            raise HTTPException(409, "本组结束并发布后开放回放")
+        path = artifact_folder(store, job_id) / "replay.json"
         if not path.exists():
             return {"fps": 2, "frames": []}
         return json.loads(path.read_text(encoding="utf-8"))
 
     @app.get("/api/jobs/{job_id}/frames/{index}")
     def frame(job_id: str, index: int, user=Depends(actor)):
-        job_for(job_id, user)
-        if not 0 <= index < 1000:
+        job = job_for(job_id, user)
+        if (
+            job.get("rules_version") == "2.4"
+            and user["role"] != "admin"
+            and job["kind"] == "official"
+            and not job["published"]
+        ):
+            raise HTTPException(409, "本组结束并发布后开放回放")
+        if not 0 <= index < 10000:
             raise HTTPException(404, "找不到画面")
-        path = settings.data / "jobs" / job_id / "frames" / f"{index:04d}.jpg"
+        path = artifact_folder(store, job_id) / "frames" / f"{index:04d}.jpg"
         if not path.is_file():
             raise HTTPException(404, "画面尚未生成")
         return FileResponse(path, media_type="image/jpeg")
@@ -655,9 +770,16 @@ def create_app(settings: Settings | None = None):
     @app.get("/api/jobs/{job_id}/events")
     def events(job_id: str, user=Depends(actor)):
         job = job_for(job_id, user)
-        path = settings.data / "jobs" / job_id / "events.jsonl"
+        path = artifact_folder(store, job_id) / "events.jsonl"
         if not path.exists():
             return []
+        if (
+            job.get("rules_version") == "2.4"
+            and user["role"] != "admin"
+            and job["kind"] == "official"
+            and not job["published"]
+        ):
+            raise HTTPException(409, "本组结束并发布后开放事件")
         result = []
         for line in path.read_text(encoding="utf-8").splitlines()[-300:]:
             event = json.loads(line)
@@ -677,11 +799,25 @@ def create_app(settings: Settings | None = None):
     @app.get("/api/jobs/{job_id}/logs/{player}")
     def logs(job_id: str, player: int, user=Depends(actor)):
         job = job_for(job_id, user)
+        if job.get("rules_version") == "2.4":
+            from .team_api import participants
+
+            members = participants(store, job)
+            if not 0 <= player < 4 or (
+                user["role"] != "admin" and members[player]["user_id"] != user["id"]
+            ):
+                raise HTTPException(404, "找不到本队日志")
+            path = artifact_folder(store, job_id) / f"player-{player}.log"
+            return {
+                "text": path.read_text(encoding="utf-8", errors="replace")[-32768:]
+                if path.exists()
+                else "日志尚未生成"
+            }
         if player not in (0, 1) or (
             user["role"] != "admin" and user["id"] != job["player_a" if player == 0 else "player_b"]
         ):
             raise HTTPException(404, "找不到日志")
-        path = settings.data / "jobs" / job_id / f"player-{player}.log"
+        path = artifact_folder(store, job_id) / f"player-{player}.log"
         return {
             "text": path.read_text(encoding="utf-8", errors="replace")[-32768:]
             if path.exists()
@@ -691,7 +827,7 @@ def create_app(settings: Settings | None = None):
     @app.get("/api/jobs/{job_id}/manifest")
     def reproduction(job_id: str, user=Depends(actor)):
         job_for(job_id, user)
-        path = settings.data / "jobs" / job_id / "reproduction.json"
+        path = artifact_folder(store, job_id) / "reproduction.json"
         if not path.exists():
             raise HTTPException(409, "复现清单尚未生成")
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -714,9 +850,12 @@ def create_app(settings: Settings | None = None):
         if submission["user_id"] != user["id"]:
             raise HTTPException(403, "只能报名自己的版本")
         try:
-            store.execute(
-                "INSERT INTO entries VALUES (?,?,?)", (user["id"], submission["id"], time.time())
-            )
+            with store.connect(write=True) as db:
+                daily(db)
+                db.execute(
+                    "INSERT INTO entries VALUES (?,?,?)",
+                    (user["id"], submission["id"], time.time()),
+                )
         except sqlite3.IntegrityError:
             raise HTTPException(
                 409, "本轮报名已经锁定，不会被新上传覆盖；需要改动请联系管理员"
@@ -726,7 +865,7 @@ def create_app(settings: Settings | None = None):
     @app.get("/api/leaderboard")
     def leaderboard(user=Depends(actor)):
         rows = store.all(
-            "SELECT * FROM jobs WHERE kind='official' AND state='completed' AND published=1 ORDER BY finished DESC"
+            "SELECT * FROM jobs WHERE rules_version='legacy' AND kind='official' AND state='completed' AND published=1 ORDER BY finished DESC"
         )
         return [public_job(row, user) for row in rows]
 
@@ -742,6 +881,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/requests")
     def request_dependency(body: RequestInput, user=Depends(actor)):
+        daily()
         count = store.one(
             "SELECT count(*) AS n FROM requests WHERE user_id=? AND state='pending'", (user["id"],)
         )["n"]
@@ -797,6 +937,7 @@ def create_app(settings: Settings | None = None):
     @app.post("/api/admin/queue/toggle")
     def pause(user=Depends(administrator)):
         with store.connect(write=True) as db:
+            daily(db)
             paused = (
                 db.execute("SELECT value FROM settings WHERE key='practice_paused'").fetchone()[0]
                 == "1"
@@ -816,45 +957,58 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/admin/deploy")
     def deploy(user=Depends(administrator)):
-        if catalog.building:
-            raise HTTPException(409, "模型运行环境正在准备，请等待完成")
-        if store.one("SELECT count(*) AS n FROM jobs WHERE state IN ('preparing','running')")["n"]:
-            raise HTTPException(409, "当前有场次正在运行，请等待结束后部署，已有队列会保留")
-        started = deployer.start()
-        if not started and deployer.snapshot()["state"] != "running":
-            raise HTTPException(409, "场次已开始，请在其结束后部署")
-        return deployer.snapshot()
+        with controller.admission, ops.lock:
+            daily()
+            if controller.security.state["state"] == "running" or catalog.building:
+                raise HTTPException(409, "模型运行环境正在准备，请等待完成")
+            if store.one("SELECT count(*) AS n FROM jobs WHERE state IN ('preparing','running')")[
+                "n"
+            ]:
+                raise HTTPException(409, "当前有场次正在运行，请等待结束后部署，已有队列会保留")
+            started = deployer.start()
+            if not started and deployer.snapshot()["state"] != "running":
+                raise HTTPException(409, "场次已开始，请在其结束后部署")
+            return deployer.snapshot()
 
     @app.post("/api/admin/matches")
     def schedule(body: MatchInput, user=Depends(administrator)):
-        if body.user_a == body.user_b:
-            raise HTTPException(400, "正式比赛需要两名不同选手")
-        with store.connect(write=True) as db:
-            entry_a = db.execute("SELECT * FROM entries WHERE user_id=?", (body.user_a,)).fetchone()
-            entry_b = db.execute("SELECT * FROM entries WHERE user_id=?", (body.user_b,)).fetchone()
-            if not entry_a or not entry_b:
-                raise HTTPException(409, "两名选手都需要先报名并锁定版本")
-            active = db.execute(
-                "SELECT count(*) FROM jobs WHERE kind='official' AND submission_a=? AND submission_b=? AND state IN ('queued','waiting_node','preparing','running')",
-                (entry_a["submission_id"], entry_b["submission_id"]),
-            ).fetchone()[0]
-            if active:
-                raise HTTPException(409, "双方已有未完成的同向场次")
-            job_id = insert_job(
-                db,
-                "official",
-                user["id"],
-                entry_a["submission_id"],
-                entry_b["submission_id"],
-                body.scene,
-                body.duration,
-            )
-        controller.wake.set()
-        return {"id": job_id}
+        with controller.admission, ops.lock:
+            ensure_startable()
+            if body.user_a == body.user_b:
+                raise HTTPException(400, "正式比赛需要两名不同选手")
+            with store.connect(write=True) as db:
+                entry_a = db.execute(
+                    "SELECT * FROM entries WHERE user_id=?", (body.user_a,)
+                ).fetchone()
+                entry_b = db.execute(
+                    "SELECT * FROM entries WHERE user_id=?", (body.user_b,)
+                ).fetchone()
+                if not entry_a or not entry_b:
+                    raise HTTPException(409, "两名选手都需要先报名并锁定版本")
+                active = db.execute(
+                    "SELECT count(*) FROM jobs WHERE kind='official' AND submission_a=? AND submission_b=? AND state IN ('queued','waiting_node','preparing','running')",
+                    (entry_a["submission_id"], entry_b["submission_id"]),
+                ).fetchone()[0]
+                if active:
+                    raise HTTPException(409, "双方已有未完成的同向场次")
+                job_id = insert_job(
+                    db,
+                    "official",
+                    user["id"],
+                    entry_a["submission_id"],
+                    entry_b["submission_id"],
+                    body.scene,
+                    body.duration,
+                )
+                set_mode(db, True, user["id"])
+            controller.wake.set()
+            return {"id": job_id}
 
     @app.post("/api/admin/jobs/{job_id}/publish")
     def publish(job_id: str, user=Depends(administrator)):
         job = job_for(job_id, user)
+        if job.get("rules_version") == "2.4":
+            raise HTTPException(409, "2.4 场次请整组发布")
         if job["kind"] != "official" or job["state"] != "completed":
             raise HTTPException(409, "只能发布已完成的正式比赛")
         store.update_job(job_id, published=1)
@@ -872,6 +1026,10 @@ def create_app(settings: Settings | None = None):
         )
         return {"ok": True}
 
+    from .team_api import install as install_teams
+
+    install_teams(app, store, settings, controller, actor, administrator, job_for, public_job)
+
     static = FRONTEND_ROOT
     from .extensions import install
 
@@ -879,6 +1037,10 @@ def create_app(settings: Settings | None = None):
         app, store, settings, controller, ops, catalog, actor, administrator, job_for, public_job
     )
     app.mount("/static", StaticFiles(directory=static), name="static")
+
+    @app.get("/arena")
+    def team_workbench():
+        return FileResponse(static / "team.html", media_type="text/html")
 
     @app.get("/")
     def index():

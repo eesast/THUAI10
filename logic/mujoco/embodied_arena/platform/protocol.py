@@ -109,3 +109,53 @@ def validate_action(action):
     if type(action["fire"]) is not bool:
         raise ValueError("fire 必须是布尔值 True 或 False")
     return {"joint_targets": q.astype(np.float64), "fire": action["fire"]}
+
+
+def validate_team_action(action, homes=None):
+    if not isinstance(action, dict) or not set(action) <= {"robots", "choice"}:
+        raise ValueError("团队动作必须包含 robots 和可选 choice")
+    robots = action.get("robots")
+    if not isinstance(robots, list) or len(robots) != 2:
+        raise ValueError("每队必须返回两台机器人动作")
+    result = []
+    for i, item in enumerate(robots):
+        if item is None and homes is not None:
+            result.append(
+                {
+                    "joint_targets": np.asarray(homes[i]),
+                    "fire": False,
+                    "shield": False,
+                    "interact": None,
+                }
+            )
+            continue
+        if not isinstance(item, dict) or not set(item) <= {
+            "joint_targets",
+            "fire",
+            "shield",
+            "interact",
+        }:
+            raise ValueError("无效机器人动作")
+        base = validate_action(
+            {"joint_targets": item.get("joint_targets"), "fire": item.get("fire", False)}
+        )
+        if type(item.get("shield", False)) is not bool:
+            raise ValueError("shield 必须为布尔值")
+        if item.get("interact") not in (
+            None,
+            "scan",
+            "pickup",
+            "upload",
+            "transfer",
+            "accept",
+            "drop",
+            "control",
+        ):
+            raise ValueError("无效交互请求")
+        result.append(
+            base | {"shield": item.get("shield", False), "interact": item.get("interact")}
+        )
+    choice = action.get("choice")
+    if choice is not None and (type(choice) is not int or choice not in (0, 1, 2)):
+        raise ValueError("choice 必须为 0、1、2")
+    return {"robots": result, "choice": choice}

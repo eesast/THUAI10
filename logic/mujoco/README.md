@@ -2,6 +2,8 @@
 
 本目录提供可选的 MuJoCo / Unitree G1 机器人竞赛后端：固定步长物理、双 RGB-D、29 关节位置控制、检索与对抗裁判、隔离策略执行、练习、循环赛、总榜和轨迹记录。
 
+当前实现与已知边界见 [状态索引](../../docs/mujoco/STATUS.md)。四队双机采用 [正式规则2.4](../../docs/mujoco/RULES_V24.md)，报名、官方评分器与战术回放入口为 `/arena`，使用说明见 [平台2.4接入](../../docs/mujoco/PLATFORM_V24.md)。[原玩法讨论](../../docs/mujoco/GAME_DESIGN.md) 保留为素材库。
+
 这是可独立验证的原型，与现有 .NET 10 工程并存。当前仓库的正式 Protobuf / gRPC、Unity 客户端协议尚未实现，本模块不会把自己的 JSON 策略协议冒充为正式通信组接口。后续接入点见 [集成说明](../../docs/mujoco/INTEGRATION.md)。
 
 ## 目录分工

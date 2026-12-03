@@ -40,11 +40,13 @@ def schedule(store, owner, name, scene, duration, rounds, user_ids):
         entries = []
         for user_id in user_ids:
             row = db.execute(
-                "SELECT e.*,s.environment,s.state,u.active FROM entries e JOIN submissions s ON s.id=e.submission_id JOIN users u ON u.id=e.user_id WHERE e.user_id=?",
+                "SELECT e.*,s.environment,s.state,s.api_version,u.active FROM entries e JOIN submissions s ON s.id=e.submission_id JOIN users u ON u.id=e.user_id WHERE e.user_id=?",
                 (user_id,),
             ).fetchone()
             if not row or row["state"] != "ready" or not row["active"]:
                 raise ValueError("选手必须启用、报名并通过检查")
+            if row["api_version"] == 2:
+                raise ValueError("双机团队请在四队八机页面生成赛程")
             entries.append(dict(row))
         environment = entries[0]["environment"]
         if any(e["environment"] != environment for e in entries):
@@ -80,6 +82,9 @@ def schedule(store, owner, name, scene, duration, rounds, user_ids):
                             "mixed-v1",
                         ),
                     )
+        from .lifecycle import set_mode
+
+        set_mode(db, True, owner)
     return tournament_id
 
 

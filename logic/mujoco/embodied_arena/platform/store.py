@@ -63,12 +63,31 @@ class Store:
                 CREATE INDEX IF NOT EXISTS submissions_owner ON submissions(user_id,created);
             """)
             job_columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+            for name, definition in (
+                ("rules_version", "TEXT NOT NULL DEFAULT 'legacy'"),
+                ("spawn_rotation", "INTEGER NOT NULL DEFAULT 0"),
+                ("team_submissions", "TEXT"),
+                ("rotation_group", "TEXT"),
+            ):
+                if name not in job_columns:
+                    db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(submissions)")}
+            if "api_version" not in columns:
+                db.execute(
+                    "ALTER TABLE submissions ADD COLUMN api_version INTEGER NOT NULL DEFAULT 1"
+                )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS teams (id TEXT PRIMARY KEY,user_id TEXT UNIQUE NOT NULL REFERENCES users(id),name TEXT NOT NULL,created REAL NOT NULL)"
+            )
             if "auto_practice" not in job_columns:
                 db.execute("ALTER TABLE jobs ADD COLUMN auto_practice INTEGER NOT NULL DEFAULT 0")
             db.execute(
                 "INSERT OR IGNORE INTO settings VALUES ('installation',?)", (secrets.token_hex(12),)
             )
             db.execute("INSERT OR IGNORE INTO settings VALUES ('practice_paused','0')")
+            from .lifecycle import initialize
+
+            initialize(db)
 
     @contextmanager
     def connect(self, write=False):
@@ -127,9 +146,18 @@ class Store:
             raise ValueError("Invalid job update")
         if isinstance(values.get("result"), dict):
             values["result"] = json.dumps(values["result"], ensure_ascii=False)
+        ownership = (
+            " AND current_attempt=? AND state IN ('preparing','running')"
+            if getattr(self, "execution_attempt", None)
+            else ""
+        )
+        args = (*values.values(), job_id)
+        if ownership:
+            args += (self.execution_attempt,)
         self.execute(
             "UPDATE jobs SET "
             + ",".join(f"{key}=?" for key in values)
-            + " WHERE id=? AND state!='cancelled'",
-            (*values.values(), job_id),
+            + " WHERE id=? AND state!='cancelled'"
+            + ownership,
+            args,
         )

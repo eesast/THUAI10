@@ -1,14 +1,24 @@
+from functools import lru_cache
+
 from PIL import Image, ImageDraw, ImageFont
 
 
-def composite(arena):
+@lru_cache(maxsize=1)
+def display_fonts():
+    try:
+        return ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 18), ImageFont.truetype(
+            "C:/Windows/Fonts/msyh.ttc", 14
+        )
+    except OSError:
+        return ImageFont.load_default(), ImageFont.load_default()
+
+
+def composite(arena, spectator=True):
+    if arena.config.rules_version == "2.4":
+        return team_composite(arena, spectator)
     canvas = Image.new("RGB", (960, 760), "#101824")
     draw = ImageDraw.Draw(canvas)
-    try:
-        font = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 18)
-        small = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", 14)
-    except OSError:
-        font = small = ImageFont.load_default()
+    font, small = display_fonts()
     city = arena.config.scene == "cyber_city"
     draw.text(
         (22, 12),
@@ -29,12 +39,17 @@ def composite(arena):
         elif p.disabled_until > arena.time:
             text += "   暂时禁火"
         draw.text((22 + pid * 470, 49), text, font=font, fill="#7dd3fc" if pid == 0 else "#f9a8d4")
-    canvas.paste(
-        Image.fromarray(arena.overview(camera="city_hero" if city else "overview")).resize(
-            (720, 480)
-        ),
-        (0, 90),
-    )
+    if spectator:
+        canvas.paste(
+            Image.fromarray(arena.overview(camera="city_hero" if city else "overview")).resize(
+                (720, 480)
+            ),
+            (0, 90),
+        )
+    else:
+        draw.text(
+            (22, 270), "裁判总览已关闭以减少渲染开销；完整轨迹仍保存", font=font, fill="#90a5ba"
+        )
     for pid in (0, 1):
         visual = arena._camera_frame(pid) if arena.cameras else None
         x, y = 722, 110 + pid * 225
@@ -63,6 +78,49 @@ def composite(arena):
         if "target" in event:
             detail += f"  {event['target']}  +{event['points']:g}"
         draw.text((22, 648 + index * 27), detail, font=small, fill="#a7bacd")
+    return canvas
+
+
+def team_composite(arena, spectator=True):
+    canvas = Image.new("RGB", (1280, 960), "#101824")
+    draw = ImageDraw.Draw(canvas)
+    font, small = display_fonts()
+    result = arena.referee.result()
+    draw.text(
+        (20, 10),
+        f"NEON ARENA 2.4 · 无穹危机 · {arena.time:.1f}/{arena.config.duration:g}s",
+        font=font,
+        fill="white",
+    )
+    draw.text(
+        (20, 42),
+        f"城市恢复 {result['city']['recovery']}/60 · {'阻止接管' if result['city']['saved'] else '未达标将全队扣30分'}",
+        font=font,
+        fill="#83e2d8",
+    )
+    for i, t in enumerate(result["teams"]):
+        draw.text(
+            (20 + i * 310, 78),
+            f"{t['name']} 分数 {t['score']:g} · 贡献 {t['recovery_contribution']:g}",
+            font=small,
+            fill="white",
+        )
+    if spectator:
+        canvas.paste(Image.fromarray(arena.overview(960, 480, "aerial")), (160, 112))
+    for pid in range(8):
+        x = (pid % 4) * 320
+        y = 610 + (pid // 4) * 175
+        p = arena.referee.players[pid]
+        draw.text(
+            (x + 8, y),
+            f"队{pid // 2 + 1} 机{pid % 2} HP {p.health:g} 盾 {p.shield:.0f}",
+            font=small,
+            fill="#b6cadd",
+        )
+        if arena.cameras:
+            canvas.paste(
+                Image.fromarray(arena._camera_frame(pid)["rgb"]).resize((240, 144)), (x + 8, y + 26)
+            )
     return canvas
 
 

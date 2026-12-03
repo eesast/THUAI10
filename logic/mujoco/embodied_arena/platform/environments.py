@@ -10,6 +10,13 @@ from embodied_arena.config import DOCKER_ROOT, ROOT
 from .isolation import docker, probe
 
 PROFILES = {
+    "arena-python-v2": {
+        "image": "thuai10-mujoco-policy:2",
+        "gpu": False,
+        "memory_mb": 1024,
+        "dockerfile": "Dockerfile.secure",
+        "recommended": True,
+    },
     "arena-python-v1": {
         "image": "thuai10-mujoco-policy:1",
         "gpu": False,
@@ -71,7 +78,10 @@ class RuntimeCatalog:
     def list(self):
         return {
             "published": self.store.all("SELECT * FROM environments ORDER BY created"),
-            "profiles": [{"id": name, "gpu": p["gpu"]} for name, p in PROFILES.items()],
+            "profiles": [
+                {"id": name, "gpu": p["gpu"], "recommended": p.get("recommended", False)}
+                for name, p in PROFILES.items()
+            ],
             "building": self.building,
             "error": self.error,
         }
@@ -160,6 +170,10 @@ class RuntimeCatalog:
                     if profile["gpu"]
                     else "assert (torch.ones(1)+1).item()==2"
                 )
+                if environment.startswith("arena-python-"):
+                    code = "import numpy,onnxruntime,PIL; assert numpy.isfinite(numpy.ones(3)).all(); print(onnxruntime.get_available_providers())"
+                if environment == "arena-python-v2":
+                    code += "; import sqlite3,zlib,uuid,importlib.util; assert sqlite3.sqlite_version=='3.54.1'; assert zlib.ZLIB_RUNTIME_VERSION=='1.4'; assert importlib.util.find_spec('pip') is None; print(uuid.uuid4())"
                 args = [
                     "run",
                     "--rm",
