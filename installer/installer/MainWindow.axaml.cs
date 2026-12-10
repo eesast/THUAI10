@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
@@ -24,9 +26,23 @@ public partial class MainWindow : Window
     /// <summary>上一次清理代码块复制按钮的时间，避免指针移动时频繁扫描视觉树。</summary>
     private DateTime lastMenuCheck = DateTime.MinValue;
 
+    private string? pendingDocumentAnchor;
+
     public MainWindow()
     {
         InitializeComponent();
+        // Markdown 的默认链接命令会把本地相对路径交给系统，失败时可能退出窗口。
+        if (DocViewer.Engine is IMarkdownEngine2 engine)
+        {
+            engine.HyperlinkCommand = new DocumentLinkCommand(OpenDocumentLink);
+        }
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.DocumentText) && pendingDocumentAnchor is not null)
+            {
+                Dispatcher.UIThread.Post(ScrollToDocumentAnchor, DispatcherPriority.Loaded);
+            }
+        };
         DocViewer.PropertyChanged += (_, e) =>
         {
             if (e.Property == MarkdownScrollViewer.MarkdownProperty)
@@ -183,6 +199,82 @@ public partial class MainWindow : Window
             button.MinHeight = 0;
             button.Margin = default;
             button.IsHitTestVisible = false;
+        }
+    }
+
+    private void OpenDocumentLink(string href)
+    {
+        try
+        {
+            if (Uri.TryCreate(href, UriKind.Absolute, out Uri? uri))
+            {
+                if (uri.Scheme is not ("http" or "https"))
+                {
+                    throw new InvalidDataException("只允许打开 HTTP 或 HTTPS 网页链接。");
+                }
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+                model.SetDocumentNavigationStatus(string.Empty);
+                return;
+            }
+
+            int fragmentStart = href.IndexOf('#');
+            pendingDocumentAnchor = fragmentStart < 0 ? null
+                : Uri.UnescapeDataString(href[(fragmentStart + 1)..]);
+            model.NavigateDocumentLink(href);
+        }
+        catch (Exception error)
+        {
+            pendingDocumentAnchor = null;
+            model.SetDocumentNavigationStatus($"无法打开链接：{error.Message}");
+        }
+    }
+
+    private void ScrollToDocumentAnchor()
+    {
+        string? anchor = pendingDocumentAnchor;
+        pendingDocumentAnchor = null;
+        if (string.IsNullOrWhiteSpace(anchor)) return;
+
+        try
+        {
+            string key = HeadingKey(anchor);
+            CTextBlock? heading = DocViewer.GetVisualDescendants().OfType<CTextBlock>()
+                .FirstOrDefault(block => block.Classes.Any(name => name is
+                    "Heading1" or "Heading2" or "Heading3" or "Heading4" or "Heading5" or "Heading6")
+                    && HeadingKey(block.Text ?? string.Empty) == key);
+            if (heading is null)
+            {
+                model.SetDocumentNavigationStatus($"已打开文档，但未找到段落：#{anchor}");
+                return;
+            }
+            heading.BringIntoView();
+        }
+        catch (Exception error)
+        {
+            model.SetDocumentNavigationStatus($"段落定位失败：{error.Message}");
+        }
+    }
+
+    private static string HeadingKey(string value)
+    {
+        StringBuilder key = new();
+        foreach (char character in value.Trim().ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(character) || character == '-') key.Append(character);
+            else if (char.IsWhiteSpace(character)) key.Append('-');
+        }
+        return key.ToString();
+    }
+
+    private sealed class DocumentLinkCommand(Action<string> open) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+
+        public bool CanExecute(object? parameter) => parameter is string;
+
+        public void Execute(object? parameter)
+        {
+            if (parameter is string href) open(href);
         }
     }
 

@@ -203,8 +203,9 @@
                   <TextBlock Text="{Binding CurrentDocumentLabel}" FontSize="13" FontWeight="SemiBold"
                              Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
                              MaxWidth="220" ToolTip.Tip="{Binding SelectedDocument}" />
-                  <TextBlock Text="{Binding SearchStatus}" FontSize="12"
-                             Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding DocumentToolbarStatus}" FontSize="12"
+                             Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <Grid Grid.Column="1" Width="220" VerticalAlignment="Center">
                   <TextBox Classes="search" Text="{Binding SearchText}" Watermark="在当前文档中搜索" />
