@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Thuai10.Launcher.Services;
+using Thuai10.Launcher.ViewModels;
 
 if (args.Length == 2 && args[0] == "--mock-server")
 {
@@ -20,6 +21,35 @@ string root = Path.Combine(Path.GetTempPath(), "thuai10-package-test-" + Guid.Ne
 Directory.CreateDirectory(root);
 try
 {
+    DocumentService documents = new();
+    Directory.CreateDirectory(Path.Combine(root, "docs", "mujoco"));
+    Directory.CreateDirectory(Path.Combine(root, "installer", "mujoco"));
+    await File.WriteAllTextAsync(Path.Combine(root, "docs", "README.md"), "# Index");
+    await File.WriteAllTextAsync(Path.Combine(root, "docs", "mujoco", "INTEGRATION.md"), "# Integration");
+    await File.WriteAllTextAsync(Path.Combine(root, "installer", "mujoco", "README.md"), "# Launcher");
+    Assert(documents.ResolveLink(root, Path.Combine("docs", "README.md"),
+        "mujoco/INTEGRATION.md") == Path.Combine("docs", "mujoco", "INTEGRATION.md"),
+        "relative document link resolves inside docs");
+    Assert(documents.ResolveLink(root, Path.Combine("docs", "mujoco", "INTEGRATION.md"),
+        "../../installer/mujoco/README.md#start") == Path.Combine("installer", "mujoco", "README.md"),
+        "package document link resolves across directories");
+    Assert(await documents.ReadPackageAsync(root, Path.Combine("installer", "mujoco", "README.md"),
+        CancellationToken.None) == "# Launcher", "linked package document can be read");
+    bool escaped = false;
+    try { documents.ResolveLink(root, Path.Combine("docs", "README.md"), "../../outside.md"); }
+    catch (InvalidDataException) { escaped = true; }
+    Assert(escaped, "document link cannot leave the package");
+    using (MainViewModel documentView = new())
+    {
+        documentView.InstallRoot = root;
+        documentView.SelectedDocument = "README.md";
+        await WaitUntilAsync(() => documentView.DocumentText == "# Index");
+        documentView.NavigateDocumentLink("mujoco/INTEGRATION.md");
+        await WaitUntilAsync(() => documentView.DocumentText == "# Integration");
+        documentView.NavigateDocumentLink("../../installer/mujoco/README.md");
+        await WaitUntilAsync(() => documentView.DocumentText == "# Launcher");
+    }
+
     PackageService service = new();
     string url = server.BaseUrl + "catalog.json";
     PackageCheck first = await service.CheckAsync(url, root, CancellationToken.None);
@@ -93,7 +123,7 @@ try
     try { await service.CheckAsync(url, root, CancellationToken.None); }
     catch (InvalidDataException) { rejected = true; }
     Assert(rejected, "path traversal rejected");
-    Console.WriteLine("PASS: resume, pause, hash, update check, local protection, unsafe path, launch/stop");
+    Console.WriteLine("PASS: document links, resume, pause, hash, update check, local protection, unsafe path, launch/stop");
 }
 finally
 {
@@ -103,6 +133,16 @@ finally
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new Exception("FAIL: " + message);
+}
+
+static async Task WaitUntilAsync(Func<bool> condition)
+{
+    for (int attempt = 0; attempt < 100; attempt++)
+    {
+        if (condition()) return;
+        await Task.Delay(20);
+    }
+    throw new Exception("FAIL: document navigation timed out");
 }
 
 sealed class ProgressSink(Action<(string File, long Received, long Total)>? callback = null)
