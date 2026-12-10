@@ -205,7 +205,7 @@
           <Grid Grid.Column="1" RowDefinitions="52,*">
             <Border Grid.Row="0" Classes="toolbar drag">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <TextBlock Text="{Binding SearchStatus}" FontSize="12"
+                <TextBlock Text="{Binding DocumentToolbarStatus}" FontSize="12"
                            Foreground="{DynamicResource TextTertiary}"
                            HorizontalAlignment="Right" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />

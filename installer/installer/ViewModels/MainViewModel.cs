@@ -24,8 +24,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string documentText = "下载选手包后，可在这里阅读 docs 文件夹里的 Markdown 文档。";
     private string? documentAssetPath;
     private string? selectedDocument;
+    private string? currentDocumentPath;
+    private int documentRequestId;
     private string searchText = string.Empty;
     private string searchStatus = string.Empty;
+    private string documentNavigationStatus = string.Empty;
     private double progressPercent;
     private string progressText = string.Empty;
     private string launchLog = string.Empty;
@@ -58,7 +61,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             installRoot = value;
             lastCheck = null;
+            selectedDocument = null;
+            currentDocumentPath = null;
+            documentRequestId++;
             Changed();
+            Changed(nameof(SelectedDocument));
             RefreshDocuments();
         }
     }
@@ -96,7 +103,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             selectedDocument = value;
             Changed();
-            _ = ReadDocumentAsync(value);
+            if (value is not null)
+            {
+                _ = ReadPackageDocumentAsync(Path.Combine("docs", value));
+            }
         }
     }
 
@@ -121,7 +131,40 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string SearchStatus
     {
         get => searchStatus;
-        private set { searchStatus = value; Changed(); }
+        private set { searchStatus = value; Changed(); Changed(nameof(DocumentToolbarStatus)); }
+    }
+
+    public string DocumentToolbarStatus => string.IsNullOrEmpty(documentNavigationStatus)
+        ? SearchStatus : documentNavigationStatus;
+
+    public void SetDocumentNavigationStatus(string message)
+    {
+        documentNavigationStatus = message;
+        Changed(nameof(DocumentToolbarStatus));
+    }
+
+    public string NavigateDocumentLink(string href)
+    {
+        if (currentDocumentPath is null)
+        {
+            throw new InvalidOperationException("请先选择一篇文档。");
+        }
+
+        string relative = documents.ResolveLink(InstallRoot.Trim(), currentDocumentPath, href);
+        string docsPrefix = "docs" + Path.DirectorySeparatorChar;
+        if (relative.StartsWith(docsPrefix, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            && DocumentNames.Contains(relative[docsPrefix.Length..]))
+        {
+            SelectedDocument = relative[docsPrefix.Length..];
+        }
+        else
+        {
+            selectedDocument = null;
+            Changed(nameof(SelectedDocument));
+            _ = ReadPackageDocumentAsync(relative);
+        }
+        return relative;
     }
 
     public string LaunchLog
@@ -221,6 +264,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (DocumentNames.Count == 0)
         {
             SelectedDocument = null;
+            currentDocumentPath = null;
             DocumentText = "当前安装目录尚无 docs/*.md 文档。";
         }
         else if (selectedDocument is null || !DocumentNames.Contains(selectedDocument))
@@ -229,21 +273,26 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private async Task ReadDocumentAsync(string? name)
+    private async Task ReadPackageDocumentAsync(string relative)
     {
-        if (name is null) return;
+        int request = ++documentRequestId;
         try
         {
-            string content = await documents.ReadAsync(InstallRoot.Trim(), name, CancellationToken.None);
-            if (selectedDocument == name)
+            string content = await documents.ReadPackageAsync(InstallRoot.Trim(), relative, CancellationToken.None);
+            if (request == documentRequestId)
             {
-                DocumentAssetPath = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(InstallRoot.Trim(), "docs", name)));
+                currentDocumentPath = relative;
+                DocumentAssetPath = Path.GetDirectoryName(Path.GetFullPath(Path.Combine(InstallRoot.Trim(), relative)));
                 DocumentText = content;
+                SetDocumentNavigationStatus(string.Empty);
             }
         }
         catch (Exception error)
         {
-            DocumentText = $"文档读取失败：{error.Message}";
+            if (request == documentRequestId)
+            {
+                SetDocumentNavigationStatus($"文档读取失败：{error.Message}");
+            }
         }
     }
 
