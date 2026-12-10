@@ -17,6 +17,7 @@
       <SolidColorBrush x:Key="AccentText" Color="#5A0767" />
       <SolidColorBrush x:Key="FocusRing" Color="#38660874" />
       <SolidColorBrush x:Key="Danger" Color="#C4314B" />
+      <SolidColorBrush x:Key="Success" Color="#1E7F4F" />
 
       <!-- 文字与分隔 -->
       <SolidColorBrush x:Key="TextPrimary" Color="#1D1D1F" />
@@ -51,6 +52,21 @@
         <GradientStop Offset="1" Color="#F4F4F6" />
       </LinearGradientBrush>
 
+      <!-- 标题下方的 1px 分隔线：文本块没有边框属性，用底部硬停靠的渐变画出来。
+           H1 行高 40、H2 行高 34，停靠点按固定行高计算，保证色带正好 1px。 -->
+      <LinearGradientBrush x:Key="Heading1RuleBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#00000000" />
+        <GradientStop Offset="0.975" Color="#00000000" />
+        <GradientStop Offset="0.975" Color="#1F000000" />
+        <GradientStop Offset="1" Color="#1F000000" />
+      </LinearGradientBrush>
+      <LinearGradientBrush x:Key="Heading2RuleBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#00000000" />
+        <GradientStop Offset="0.970588" Color="#00000000" />
+        <GradientStop Offset="0.970588" Color="#1F000000" />
+        <GradientStop Offset="1" Color="#1F000000" />
+      </LinearGradientBrush>
+
       <!-- 字体 -->
       <FontFamily x:Key="UiFont">Inter, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
       <FontFamily x:Key="MonoFont">SF Mono, Menlo, Cascadia Mono, Consolas, monospace</FontFamily>
@@ -63,6 +79,15 @@
       <StreamGeometry x:Key="IconRefresh">M3 8C3 5.23858 5.23858 3 8 3C9.63527 3 11.0878 3.78495 12.0005 5H10C9.72386 5 9.5 5.22386 9.5 5.5C9.5 5.77614 9.72386 6 10 6H12.8904C12.8973 6.00014 12.9041 6.00014 12.911 6H13C13.2761 6 13.5 5.77614 13.5 5.5V2.5C13.5 2.22386 13.2761 2 13 2C12.7239 2 12.5 2.22386 12.5 2.5V4.03138C11.4009 2.78613 9.79253 2 8 2C4.68629 2 2 4.68629 2 8C2 11.3137 4.68629 14 8 14C11.1301 14 13.6999 11.6035 13.9756 8.54488C14.0003 8.26985 13.7975 8.0268 13.5225 8.00202C13.2474 7.97723 13.0044 8.1801 12.9796 8.45512C12.75 11.003 10.6079 13 8 13C5.23858 13 3 10.7614 3 8Z</StreamGeometry>
       <StreamGeometry x:Key="IconSearch">M11.0195 11.7266C10.0658 12.5217 8.83875 13 7.5 13C4.46243 13 2 10.5376 2 7.5C2 4.46243 4.46243 2 7.5 2C10.5376 2 13 4.46243 13 7.5C13 8.83875 12.5217 10.0658 11.7266 11.0195L14.8535 14.1464C15.0488 14.3417 15.0488 14.6583 14.8535 14.8536C14.6583 15.0488 14.3417 15.0488 14.1464 14.8536L11.0195 11.7266ZM12 7.5C12 5.01472 9.98528 3 7.5 3C5.01472 3 3 5.01472 3 7.5C3 9.98528 5.01472 12 7.5 12C9.98528 12 12 9.98528 12 7.5Z</StreamGeometry>
       <StreamGeometry x:Key="IconInfo">M8.49902 7.49998C8.49902 7.22384 8.27517 6.99998 7.99902 6.99998C7.72288 6.99998 7.49902 7.22384 7.49902 7.49998V10.5C7.49902 10.7761 7.72288 11 7.99902 11C8.27517 11 8.49902 10.7761 8.49902 10.5V7.49998ZM8.74807 5.50001C8.74807 5.91369 8.41271 6.24905 7.99903 6.24905C7.58535 6.24905 7.25 5.91369 7.25 5.50001C7.25 5.08633 7.58535 4.75098 7.99903 4.75098C8.41271 4.75098 8.74807 5.08633 8.74807 5.50001ZM8 1C4.13401 1 1 4.13401 1 8C1 11.866 4.13401 15 8 15C11.866 15 15 11.866 15 8C15 4.13401 11.866 1 8 1ZM2 8C2 4.68629 4.68629 2 8 2C11.3137 2 14 4.68629 14 8C14 11.3137 11.3137 14 8 14C4.68629 14 2 11.3137 2 8Z</StreamGeometry>
+
+      <!-- 下载源：云朵（Bootstrap Icons cloud，MIT 许可，16 视窗） -->
+      <StreamGeometry x:Key="IconCloud">M4.406 3.342A5.53 5.53 0 0 1 8 2c2.69 0 4.923 2 5.166 4.579C14.758 6.804 16 8.137 16 9.773 16 11.569 14.502 13 12.687 13H3.781C1.708 13 0 11.366 0 9.318c0-1.763 1.266-3.223 2.942-3.593.143-.863.698-1.723 1.464-2.383z</StreamGeometry>
+      <!-- 状态警示：三角形轮廓 + 实心感叹号（偶数填充规则） -->
+      <StreamGeometry x:Key="IconWarning">M8.5 2.5C8.28 2.1 7.72 2.1 7.5 2.5L1.2 13.3C0.98 13.7 1.27 14.2 1.73 14.2H14.27C14.73 14.2 15.02 13.7 14.8 13.3L8.5 2.5ZM8 4.1L13.35 13H2.65L8 4.1ZM7.65 6.2H8.35L8.2 10.2H7.8L7.65 6.2ZM8 11C8.41421 11 8.75 11.3358 8.75 11.75C8.75 12.1642 8.41421 12.5 8 12.5C7.58579 12.5 7.25 12.1642 7.25 11.75C7.25 11.3358 7.58579 11 8 11Z</StreamGeometry>
+      <!-- 状态成功：对勾 -->
+      <StreamGeometry x:Key="IconCheck">M13.78 4.22C13.92 4.36 13.92 4.59 13.78 4.73L6.85 11.65C6.71 11.79 6.49 11.79 6.35 11.65L2.72 8.02C2.58 7.88 2.58 7.65 2.72 7.51C2.86 7.37 3.09 7.37 3.23 7.51L6.6 10.88L13.27 4.22C13.41 4.08 13.64 4.08 13.78 4.22Z</StreamGeometry>
+      <!-- 在访达/资源管理器中显示：方框 + 向外箭头 -->
+      <StreamGeometry x:Key="IconReveal">M6.5 2.5C6.5 2.22386 6.72386 2 7 2H13C13.2761 2 13.5 2.22386 13.5 2.5V8.5C13.5 8.77614 13.2761 9 13 9C12.7239 9 12.5 8.77614 12.5 8.5V3.70711L7.35355 8.85355C7.15829 9.04882 6.84171 9.04882 6.64645 8.85355C6.45118 8.65829 6.45118 8.34171 6.64645 8.14645L11.7929 3H7C6.72386 3 6.5 2.77614 6.5 2.5ZM3 4.5C3 3.67157 3.67157 3 4.5 3H6.5C6.77614 3 7 3.22386 7 3.5C7 3.77614 6.77614 4 6.5 4H4.5C4.22386 4 4 4.22386 4 4.5V11.5C4 11.7761 4.22386 12 4.5 12H11.5C11.7761 12 12 11.7761 12 11.5V9.5C12 9.22386 12.2239 9 12.5 9C12.7761 9 13 9.22386 13 9.5V11.5C13 12.3284 12.3284 13 11.5 13H4.5C3.67157 13 3 12.3284 3 11.5V4.5Z</StreamGeometry>
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -442,6 +467,16 @@
   <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
     <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
+  </Style>
+
+  <!-- 文档列表：允许两行（标题 + 所在目录） -->
+  <Style Selector="ListBox.docs ListBoxItem">
+    <Setter Property="Height" Value="NaN" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="8,5" />
+  </Style>
+  <Style Selector="ListBox.docs ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Padding" Value="8,5" />
   </Style>
 
   <!-- ===== 左侧导航（TabControl 重写） ===== -->
