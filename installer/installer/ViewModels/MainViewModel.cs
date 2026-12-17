@@ -28,6 +28,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string searchStatus = string.Empty;
     private double progressPercent;
     private string progressText = string.Empty;
+    private string progressFile = string.Empty;
+    private string stageTitle = "准备开始";
+    private bool showProgress;
     private string launchLog = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -48,7 +51,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string CatalogAddress
     {
         get => catalogAddress;
-        set { catalogAddress = value; Changed(); }
+        set
+        {
+            if (catalogAddress == value) return;
+            catalogAddress = value;
+            lastCheck = null;
+            Version = "尚未检查";
+            StageTitle = "等待检查";
+            Status = "下载源已更改，请重新检查更新。";
+            ShowProgress = false;
+            Changed();
+            NotifyDownloadActions();
+        }
     }
 
     public string InstallRoot
@@ -58,7 +72,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             installRoot = value;
             lastCheck = null;
+            Version = "尚未检查";
+            StageTitle = "等待检查";
+            Status = "安装位置已更改，请重新检查更新。";
+            ShowProgress = false;
             Changed();
+            NotifyDownloadActions();
             RefreshDocuments();
         }
     }
@@ -87,6 +106,42 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set { progressText = value; Changed(); }
     }
 
+    public string ProgressFile
+    {
+        get => progressFile;
+        private set { progressFile = value; Changed(); }
+    }
+
+    public string StageTitle
+    {
+        get => stageTitle;
+        private set { stageTitle = value; Changed(); }
+    }
+
+    public bool ShowProgress
+    {
+        get => showProgress;
+        private set { showProgress = value; Changed(); }
+    }
+
+    public bool CanCheck => !busy && !string.IsNullOrWhiteSpace(CatalogAddress)
+        && !string.IsNullOrWhiteSpace(InstallRoot);
+
+    public bool CanDownload => !busy && lastCheck?.Changes.Any(change => !change.IsModifiedByUser) == true;
+
+    public bool CanPause => busy && downloadCancellation is not null;
+
+    public bool CanEditSettings => !busy;
+
+    public string DownloadButtonText => busy && downloadCancellation is not null ? "正在下载"
+        : busy ? "正在检查"
+        : lastCheck is null ? "先检查更新"
+        : CanDownload ? $"下载 {lastCheck.Changes.Count(change => !change.IsModifiedByUser)} 个文件"
+        : lastCheck.Changes.Count == 0 ? "已是最新" : "无需下载";
+
+    public string CurrentDocumentLabel => selectedDocument is null
+        ? "选择文档" : Path.GetFileNameWithoutExtension(selectedDocument);
+
     public ObservableCollection<string> DocumentNames { get; } = new();
 
     public string? SelectedDocument
@@ -96,6 +151,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             selectedDocument = value;
             Changed();
+            Changed(nameof(CurrentDocumentLabel));
             _ = ReadDocumentAsync(value);
         }
     }
@@ -141,14 +197,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (busy) return;
         busy = true;
+        NotifyDownloadActions();
         try
         {
             SaveSettings();
+            StageTitle = "正在检查";
             Status = "正在读取云端清单并校验本地文件…";
             lastCheck = await packages.CheckAsync(CatalogAddress.Trim(), InstallRoot.Trim(), CancellationToken.None);
             Version = lastCheck.Catalog.Version;
             int protectedCount = lastCheck.Changes.Count(c => c.IsModifiedByUser);
             int downloadable = lastCheck.Changes.Count - protectedCount;
+            DownloadProgressTracker tracker = new(lastCheck.Changes);
+            StageTitle = downloadable > 0 ? "发现更新"
+                : protectedCount > 0 ? "已保留本地修改" : "已是最新";
+            ShowProgress = downloadable > 0;
+            ProgressPercent = 0;
+            ProgressText = downloadable > 0
+                ? $"准备下载 {downloadable} 个文件 · {DownloadProgressTracker.FormatBytes(tracker.TotalBytes)}"
+                : string.Empty;
+            ProgressFile = string.Empty;
             Status = downloadable == 0 && protectedCount == 0
                 ? "已是最新版本。"
                 : $"待下载 {downloadable} 个文件；保留本地修改 {protectedCount} 个文件。";
@@ -156,11 +223,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception error)
         {
             lastCheck = null;
+            StageTitle = "检查未完成";
+            ShowProgress = false;
             Status = $"检查失败：{error.Message}";
         }
         finally
         {
             busy = false;
+            NotifyDownloadActions();
         }
     }
 
@@ -175,17 +245,30 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         busy = true;
         downloadCancellation = new CancellationTokenSource();
+        NotifyDownloadActions();
         try
         {
+            PackageCheck check = lastCheck;
+            string targetRoot = InstallRoot.Trim();
+            DownloadProgressTracker tracker = new(check.Changes);
+            StageTitle = "正在同步";
+            ShowProgress = true;
             Status = "正在下载…";
             IProgress<(string File, long Received, long Total)> progress =
                 new Progress<(string File, long Received, long Total)>(p =>
                 {
-                    ProgressPercent = p.Total > 0 ? 100.0 * p.Received / p.Total : 0;
-                    ProgressText = $"{p.File} · {p.Received:N0} / {p.Total:N0} 字节";
+                    if (downloadCancellation is null) return;
+                    (double percent, string summary, string file) = tracker.Update(p.File, p.Received);
+                    ProgressPercent = percent;
+                    ProgressText = summary;
+                    ProgressFile = file;
                 });
-            await packages.InstallAsync(lastCheck, InstallRoot.Trim(), progress, downloadCancellation.Token);
-            int protectedCount = lastCheck.Changes.Count(c => c.IsModifiedByUser);
+            await packages.InstallAsync(check, targetRoot, progress, downloadCancellation.Token);
+            int protectedCount = check.Changes.Count(c => c.IsModifiedByUser);
+            StageTitle = "同步完成";
+            ProgressPercent = 100;
+            ProgressText = $"已完成 {tracker.FileCount} 个文件 · {DownloadProgressTracker.FormatBytes(tracker.TotalBytes)}";
+            ProgressFile = string.Empty;
             Status = protectedCount == 0
                 ? "同步完成。"
                 : $"同步完成；保留 {protectedCount} 个本地修改文件。";
@@ -194,10 +277,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         catch (OperationCanceledException)
         {
+            StageTitle = "已暂停";
             Status = "已暂停；再次检查更新后可从未完成文件的断点继续。";
         }
         catch (Exception error)
         {
+            StageTitle = "同步未完成";
             Status = $"下载失败：{error.Message}";
         }
         finally
@@ -205,7 +290,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             downloadCancellation.Dispose();
             downloadCancellation = null;
             busy = false;
+            NotifyDownloadActions();
         }
+    }
+
+    private void NotifyDownloadActions()
+    {
+        Changed(nameof(CanCheck));
+        Changed(nameof(CanDownload));
+        Changed(nameof(CanPause));
+        Changed(nameof(CanEditSettings));
+        Changed(nameof(DownloadButtonText));
     }
 
     private void Pause() => downloadCancellation?.Cancel();

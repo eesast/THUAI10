@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Thuai10.Launcher.Services;
+using Thuai10.Launcher.ViewModels;
 
 if (args.Length == 2 && args[0] == "--mock-server")
 {
@@ -20,6 +21,21 @@ string root = Path.Combine(Path.GetTempPath(), "thuai10-package-test-" + Guid.Ne
 Directory.CreateDirectory(root);
 try
 {
+    DownloadProgressTracker tracker = new(new List<PackageChange>
+    {
+        new(new PackageFile { Path = "a.dat", Size = 100 }, false),
+        new(new PackageFile { Path = "user.dat", Size = 500 }, true),
+        new(new PackageFile { Path = "b.dat", Size = 300 }, false)
+    });
+    Assert(tracker.FileCount == 2 && tracker.TotalBytes == 400,
+        "progress excludes protected local files");
+    Assert(Math.Abs(tracker.Update("a.dat", 50).Percent - 12.5) < 0.001,
+        "progress starts from the whole package size");
+    Assert(Math.Abs(tracker.Update("b.dat", 150).Percent - 62.5) < 0.001,
+        "progress does not reset at the next file");
+    Assert(tracker.Update("b.dat", 300).Percent == 100,
+        "progress reaches 100 percent on the final file");
+
     PackageService service = new();
     string url = server.BaseUrl + "catalog.json";
     PackageCheck first = await service.CheckAsync(url, root, CancellationToken.None);
@@ -93,7 +109,7 @@ try
     try { await service.CheckAsync(url, root, CancellationToken.None); }
     catch (InvalidDataException) { rejected = true; }
     Assert(rejected, "path traversal rejected");
-    Console.WriteLine("PASS: resume, pause, hash, update check, local protection, unsafe path, launch/stop");
+    Console.WriteLine("PASS: package progress, resume, pause, hash, update check, local protection, unsafe path, launch/stop");
 }
 finally
 {
