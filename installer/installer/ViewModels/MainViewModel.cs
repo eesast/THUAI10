@@ -151,6 +151,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         string relative = documents.ResolveLink(InstallRoot.Trim(), currentDocumentPath, href);
+        if (href.StartsWith('#')) return relative;
         string docsPrefix = "docs" + Path.DirectorySeparatorChar;
         if (relative.StartsWith(docsPrefix, OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
