@@ -6,6 +6,9 @@ namespace Thuai10.Launcher;
 /// <summary>界面辅助转换器，只做显示判断与字符串整理，不涉及业务逻辑。</summary>
 public static class Converters
 {
+    public static readonly IValueConverter HasText = new FuncValueConverter<string?, bool>(
+        value => !string.IsNullOrWhiteSpace(value));
+
     private static readonly IBrush PrimaryBrush = new SolidColorBrush(Color.Parse("#1D1D1F"));
     private static readonly IBrush SecondaryBrush = new SolidColorBrush(Color.Parse("#6E6E73"));
     private static readonly IBrush DangerBrush = new SolidColorBrush(Color.Parse("#C4314B"));
