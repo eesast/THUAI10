@@ -32,6 +32,7 @@ def package_sources(repository):
         "interface/mujoco/*.svg",
         "CAPI/python/mujoco/*.py",
         "CAPI/python/mujoco/README.md",
+        "CAPI/python/mujoco/API.md",
         "dependency/shell/mujoco/*.py",
         "dependency/shell/mujoco/*.ps1",
         "dependency/shell/mujoco/*.cmd",

@@ -1,4 +1,4 @@
-"""Public API v1 types for the optional G1 MuJoCo competition backend."""
+"""Public observation and action contracts for solo (v1) and team (v2) policies."""
 
 from typing import Literal, TypedDict
 
@@ -55,9 +55,31 @@ class Action(TypedDict):
     fire: bool
 
 
+Interaction = Literal["scan", "pickup", "transfer", "accept", "drop", "upload", "control"]
+
+
 class RobotAction(Action, total=False):
     shield: bool
-    interact: Literal["scan", "pickup", "transfer", "accept", "drop", "upload", "control"] | None
+    interact: Interaction | None
+
+
+class RobotState(TypedDict):
+    health: float
+    shield: float
+    shield_active: bool
+    shield_ready_in: float
+    alive: bool
+    cooldown_remaining: float
+    protection_remaining: float
+    cargo: str | None
+
+
+class RobotObservation(TypedDict):
+    robot: int
+    reset_count: int
+    proprio: Proprioception
+    visual: VisualObservation | None
+    game: RobotState
 
 
 class TeamAction(TypedDict):
@@ -71,6 +93,6 @@ class TeamObservation(TypedDict):
     team: int
     time: float
     remaining: float
-    robots: list[dict]
+    robots: list[RobotObservation]
     mission: dict
     public_tasks: list[dict]

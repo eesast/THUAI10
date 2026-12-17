@@ -15,7 +15,7 @@ COPY logic/mujoco/embodied_arena /workspace/logic/mujoco/embodied_arena
 COPY logic/mujoco/configs /workspace/logic/mujoco/configs
 COPY logic/mujoco/assets /workspace/logic/mujoco/assets
 COPY logic/mujoco/tests /workspace/logic/mujoco/tests
-COPY CAPI/python/mujoco/*.py CAPI/python/mujoco/README.md /workspace/CAPI/python/mujoco/
+COPY CAPI/python/mujoco/*.py CAPI/python/mujoco/README.md CAPI/python/mujoco/API.md /workspace/CAPI/python/mujoco/
 COPY interface/mujoco/*.js interface/mujoco/*.css interface/mujoco/*.html interface/mujoco/*.png interface/mujoco/*.svg /workspace/interface/mujoco/
 COPY dependency/python/mujoco /workspace/dependency/python/mujoco
 COPY dependency/shell/mujoco/*.py dependency/shell/mujoco/*.ps1 dependency/shell/mujoco/*.cmd /workspace/dependency/shell/mujoco/

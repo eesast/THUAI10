@@ -60,19 +60,22 @@ def team_template(environment):
         z.writestr("submission.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         z.writestr(
             "policy.py",
-            '''"""Minimal team contract. Replace with navigation, perception and motor control."""
+            '''"""双机接口示例。调用说明见 API.md。"""
+from actions import robot_action, team_action
+
+
 class Policy:
     def __init__(self, player_id=0, config=None):
         self.team = player_id
         self.config = config or {}
 
     def act(self, observation):
-        return {
-            "choice": 0 if observation["mission"]["selected"] is None else None,
-            "robots": [{"joint_targets": robot["proprio"]["q"].copy(),
-                        "fire": False, "shield": False, "interact": None}
-                       for robot in observation["robots"]]
-        }
+        first, second = observation["robots"]
+        return team_action(
+            robot_action(first["proprio"]["q"]),
+            robot_action(second["proprio"]["q"]),
+            choice=0 if observation["mission"]["selected"] is None else None,
+        )
 ''',
         )
         z.writestr("README.md", (DOCS_ROOT / "TEAM_API_V24.md").read_text(encoding="utf-8"))

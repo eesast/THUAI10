@@ -4,8 +4,15 @@ import json
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
-from api import Action, Observation
+
+if __package__:
+    from .actions import action
+    from .api import Action, Observation
+    from .joints import JointMap
+else:
+    from actions import action
+    from api import Action, Observation
+    from joints import JointMap
 
 ROOT = Path(__file__).resolve().parent
 
@@ -15,8 +22,25 @@ def gravity(quat):
     return [2 * (w * y - z * x), -2 * (z * y + w * x), 1 - 2 * (w * w + z * z)]
 
 
+def walk_command(observation: Observation, elapsed: float, *, speed=0.15, avoid_obstacles=True):
+    """Return forward, lateral and yaw commands for the starter controller."""
+    if elapsed <= 2 or not observation["game"]["alive"]:
+        return np.zeros(3)
+    visual = observation["visual"]
+    if avoid_obstacles and visual is not None:
+        d = visual["depth"]
+        h, w = d.shape
+        center = d[h // 3 : 2 * h // 3, w // 3 : 2 * w // 3]
+        valid = center[np.isfinite(center) & (center > 0.05)]
+        if len(valid) and np.percentile(valid, 20) < 1.4:
+            return np.array([0.0, 0.0, 0.25])
+    return np.array([min(0.25, max(0.0, float(speed))), 0.0, 0.0])
+
+
 class Policy:
     def __init__(self, player_id=0, config=None):
+        import onnxruntime as ort
+
         robot = json.loads((ROOT / "robot.json").read_text(encoding="utf-8"))
         self.home = np.asarray(robot["home"])
         self.names = robot["joint_names"]
@@ -27,7 +51,8 @@ class Policy:
         self.session = ort.InferenceSession(
             str(ROOT / "models/walk.onnx"), opts, providers=["CPUExecutionProvider"]
         )
-        self.reset = -1
+        self.reset = None
+        self.joints = None
 
     def act(self, observation: Observation) -> Action:
         if self.reset != observation["reset_count"]:
@@ -37,27 +62,22 @@ class Policy:
             self.started = observation["time"]
             self.standing = False
         p = observation["proprio"]
-        elapsed = observation["time"] - self.started
-        command = np.array([0.0, 0.0, 0.0])
-        if elapsed > 2 and observation["game"]["alive"]:
-            command[0] = min(0.25, max(0.0, float(self.options.get("speed", 0.15))))
-            visual = observation["visual"]
-            if self.options.get("avoid_obstacles", True) and visual:
-                d = visual["depth"]
-                h, w = d.shape
-                center = d[h // 3 : 2 * h // 3, w // 3 : 2 * w // 3]
-                valid = center[np.isfinite(center) & (center > 0.05)]
-                if len(valid) and np.percentile(valid, 20) < 1.4:
-                    command[:] = [0.0, 0.0, 0.25]
-        order = [p["joint_names"].index(n) for n in self.names]
+        command = walk_command(
+            observation,
+            observation["time"] - self.started,
+            speed=self.options.get("speed", 0.15),
+            avoid_obstacles=self.options.get("avoid_obstacles", True),
+        )
+        if self.joints is None or not self.joints.matches(p["joint_names"]):
+            self.joints = JointMap(p["joint_names"], self.names)
         terms = {
             "actions": self.last,
             "base_ang_vel": np.asarray(p["gyro"]) * 0.25,
             "command_ang_vel": [command[2]],
             "command_lin_vel": command[:2],
             "cos_phase": np.cos(self.phase),
-            "dof_pos": np.asarray(p["q"])[order] - self.home,
-            "dof_vel": np.asarray(p["dq"])[order] * 0.05,
+            "dof_pos": self.joints.to_controller(p["q"]) - self.home,
+            "dof_vel": self.joints.to_controller(p["dq"]) * 0.05,
             "projected_gravity": gravity(p["base_quat"]),
             "sin_phase": np.sin(self.phase),
         }
@@ -71,7 +91,4 @@ class Policy:
             self.phase[:] = [0, np.pi]
             self.standing = False
         target = self.home + 0.25 * self.last
-        return {
-            "joint_targets": np.asarray([target[self.names.index(n)] for n in p["joint_names"]]),
-            "fire": False,
-        }
+        return action(self.joints.to_observation(target))

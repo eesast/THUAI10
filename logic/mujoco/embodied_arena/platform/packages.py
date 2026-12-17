@@ -196,30 +196,28 @@ def template_zip(environment):
         "joint_unit": "rad",
         "description": "仅展示接口，请自行实现视觉和运动控制",
     }
-    policy = '''"""接口示例：不构成稳定站立、行走或搜索策略。"""
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent
+    policy = '''"""接口示例：不构成稳定站立、行走或搜索策略。调用说明见 API.md。"""
+from actions import action
 
 class Policy:
     def __init__(self, player_id=0, config=None):
         self.player_id = player_id
         self.config = config or {}
         self.reset_count = None
-        # 权重路径示例：ROOT / "models" / "model.onnx"
 
     def act(self, observation):
         if self.reset_count != observation["reset_count"]:
             self.reset_count = observation["reset_count"]
             # 在这里重置运控历史；慢视觉应缓存识别结果。
-        return {"joint_targets": observation["proprio"]["q"].copy(), "fire": False}
+        return action(observation["proprio"]["q"])
 '''
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("submission.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         z.writestr("policy.py", policy)
         z.writestr("models/.keep", "")
         z.writestr("src/__init__.py", "")
-        z.writestr("api.py", (CAPI_ROOT / "api.py").read_bytes())
+        for name in ("api.py", "actions.py", "joints.py", "API.md"):
+            z.writestr(name, (CAPI_ROOT / name).read_bytes())
         z.writestr("robot.json", json.dumps(descriptor(), ensure_ascii=False, indent=2))
         guide = DOCS_ROOT / "SUBMISSION_GUIDE.md"
         z.writestr(

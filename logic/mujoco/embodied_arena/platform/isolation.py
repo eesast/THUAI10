@@ -385,6 +385,9 @@ class IsolatedPool:
                         [r["joint_targets"] for r in self.last[pid]["robots"]],
                     )
                     for index, r in enumerate(result[pid]["robots"]):
+                        # Fallback targets are already stored in observation order.
+                        if response["action"]["robots"][index] is None:
+                            continue
                         r["joint_targets"] = reorder(
                             r["joint_targets"],
                             self.joint_orders[pid],

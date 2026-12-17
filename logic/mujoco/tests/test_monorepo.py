@@ -26,6 +26,8 @@ def test_player_package_matches_launcher_catalog_without_private_state(tmp_path)
     assert "thuai10-launch.json" in paths
     assert "interface/mujoco/index.html" in paths
     assert "CAPI/python/mujoco/policy.py" in paths
+    for name in ("api.py", "actions.py", "joints.py", "API.md"):
+        assert f"CAPI/python/mujoco/{name}" in paths
     forbidden = {".git", ".venv", "var", "artifacts", "third_party", "node_modules"}
     for item in catalog["files"]:
         assert not set(Path(item["path"]).parts) & forbidden
