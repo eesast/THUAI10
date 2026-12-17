@@ -221,6 +221,7 @@
                 <md:MarkdownScrollViewer x:Name="DocViewer"
                                          Markdown="{Binding DocumentText}"
                                          AssetPathRoot="{Binding DocumentAssetPath}"
+                                         SaveScrollValueWhenContentUpdated="False"
                                          MarkdownStyleName="GithubLike"
                                          SelectionEnabled="True"
                                          MaxWidth="720" HorizontalAlignment="Center" VerticalAlignment="Top"

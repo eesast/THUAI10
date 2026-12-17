@@ -36,13 +36,6 @@ public partial class MainWindow : Window
         {
             engine.HyperlinkCommand = new DocumentLinkCommand(OpenDocumentLink);
         }
-        model.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(MainViewModel.DocumentText) && pendingDocumentAnchor is not null)
-            {
-                Dispatcher.UIThread.Post(ScrollToDocumentAnchor, DispatcherPriority.Loaded);
-            }
-        };
         DocViewer.PropertyChanged += (_, e) =>
         {
             if (e.Property == MarkdownScrollViewer.MarkdownProperty)
@@ -51,6 +44,11 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(AdjustListMarkers, DispatcherPriority.Loaded);
                 Dispatcher.UIThread.Post(HideCodeBlockMenus, DispatcherPriority.Loaded);
                 Dispatcher.UIThread.Post(HideCodeBlockMenus, DispatcherPriority.Background);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (pendingDocumentAnchor is null) DocViewer.ScrollValue = default;
+                    else ScrollToDocumentAnchor();
+                }, DispatcherPriority.Background);
             }
         };
         DocViewer.AddHandler(PointerMovedEvent, OnDocPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -221,6 +219,10 @@ public partial class MainWindow : Window
             pendingDocumentAnchor = fragmentStart < 0 ? null
                 : Uri.UnescapeDataString(href[(fragmentStart + 1)..]);
             model.NavigateDocumentLink(href);
+            if (href.StartsWith('#'))
+            {
+                Dispatcher.UIThread.Post(ScrollToDocumentAnchor, DispatcherPriority.Background);
+            }
         }
         catch (Exception error)
         {
