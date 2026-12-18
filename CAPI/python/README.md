@@ -2,7 +2,7 @@
 
 ## 简介
 
-Python 通信组件与选手接口
+当前可运行的选手接口见 [MuJoCo 快速开始](mujoco/README.md) 和 [逐函数调用手册](mujoco/API.md)。下列 gRPC 和异步接口属于开发规划；当前平台同步调用 `Policy.act`。
 
 ## 目标
 
